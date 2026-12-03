@@ -387,6 +387,7 @@ def test_plasma_advanced_distribution_and_internal_state_are_explicit():
                 {
                     "name": "ion",
                     "particle_count": 1,
+                    "particle_mass_kg": qq.PROTON_MASS_KG,
                     "temperature_ev": 1,
                     "internal_energy_ev_per_particle": 10,
                 }

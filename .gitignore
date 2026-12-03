@@ -38,3 +38,8 @@ scripts/*
 !scripts/analyze_xai4heat.py
 !scripts/generate_paper_figures.py
 nul
+
+# Literal unexpanded %SystemDrive%/ directory created by a Windows shell
+# artifact. It holds OS cache files, not project content: keep it on disk,
+# out of version control.
+/%SystemDrive%/

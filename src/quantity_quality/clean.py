@@ -543,7 +543,8 @@ def _parse_notation(normalized: dict[str, Any]) -> None:
             {"field": "notation", "message": str(exc)}
         )
         return
-    normalized.setdefault("quantity", parsed.quantity)
+    quantity_field = "power" if is_power_unit(parsed.unit) else "quantity"
+    normalized.setdefault(quantity_field, parsed.quantity)
     normalized.setdefault("unit", parsed.unit)
     normalized.setdefault("fx", parsed.exergy_factor)
     if parsed.source_c is not None:

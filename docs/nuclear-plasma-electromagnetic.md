@@ -150,7 +150,9 @@ Electron and ion temperatures remain separate. A uniform or cell-integrated
 electromagnetic field may be added to the inventory without counting it as
 particle thermal energy.
 
-The classical path rejects a materially relativistic temperature. For a
+The classical path requires `particle_mass_kg` or a recognized species name to
+establish the nonrelativistic limit, and rejects a materially relativistic
+temperature. Free-form labels do not establish particle mass. For a
 relativistic, non-Maxwellian, degenerate, strongly coupled, or otherwise
 non-ideal plasma, supply `mean_kinetic_energy_ev_per_particle` and a matching
 `kinetic_exergy_factor` from an appropriate distribution model, or supply the
@@ -162,6 +164,11 @@ silently inferred.
 
 Blackbody radiation uses the Petela factor and includes ambient
 counter-radiation through its declared source and reference temperatures.
+Its reference accepts `reference_temperature_k` or `reference_c`, not
+`reference_temperature_c`. Non-blackbody models reject source-temperature
+fields because they do not use a blackbody source state. Blackbody notation
+with source and reference temperatures is independently verifiable; an entropy
+or coherent model's notation alone does not carry enough inputs to verify it.
 Coherent radiation can be declared work-equivalent at its receiving boundary.
 
 For an externally evaluated spectrum or measured net radiation transfer, supply

@@ -16,7 +16,7 @@ from .core import (
 from .diagnostics import exergy_capital_efficiency
 from .model import QuantityQualityRecord
 from .reference import extract_temperature_context, get_reference_example
-from .units import convert_energy, convert_power, is_energy_unit, is_power_unit
+from .units import convert_energy, convert_power, is_energy_unit, is_power_unit, split_unit
 
 DEFAULT_SINK_C = 20.0
 
@@ -187,6 +187,14 @@ def thermal(
     If `sink_c` is omitted, the paper default `T0 = 20 C` is used.
     """
 
+    if not (is_energy_unit(unit) or is_power_unit(unit)):
+        raise ValueError(f"{unit} is not a supported energy or power unit")
+    base, carrier = split_unit(unit)
+    if carrier and carrier != "_th":
+        raise ValueError(f"{unit} conflicts with the thermal carrier")
+    if not carrier:
+        base = base if "_" in unit else unit
+        unit = f"{base}_th"
     assumptions = []
     if sink_c is None:
         sink_c = DEFAULT_SINK_C

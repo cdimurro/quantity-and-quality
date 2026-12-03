@@ -1,0 +1,8 @@
+{
+  "status": "CLI_REPRODUCTION_MATCHES",
+  "scientific_outcome": "UNVERIFIABLE",
+  "stable_result_comparison": true,
+  "original_stem_input_output_hashes_preserved": true,
+  "meter_negative_control_frozen_files_verified": 11,
+  "scope": "One four-interval check; no decision replay or field certification"
+}

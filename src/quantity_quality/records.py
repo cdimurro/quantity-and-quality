@@ -15,7 +15,7 @@ from .core import (
 )
 from .model import QuantityQualityRecord
 from .reference import extract_temperature_context, get_reference_example
-from .units import is_non_energy_unit
+from .units import is_energy_unit, is_non_energy_unit, is_power_unit
 
 REPORT_SCHEMA_VERSION = "quantity_quality_report_v1"
 
@@ -67,7 +67,6 @@ def annotate_record(raw: Mapping[str, object]) -> AnnotatedRecord:
     has_power = source.get("power") not in (None, "")
     if has_quantity and has_power:
         issues.append(ValidationIssue("quantity/power", "provide quantity or power, not both"))
-    is_power_record = has_power and not has_quantity
     quantity = _optional_number(source, "quantity", issues)
     if quantity is None:
         quantity = _optional_number(source, "power", issues)
@@ -84,7 +83,16 @@ def annotate_record(raw: Mapping[str, object]) -> AnnotatedRecord:
             )
         )
 
-    if dimensional_unit_issue:
+    unit_issue = dimensional_unit_issue
+    if unit and not dimensional_unit_issue:
+        if not is_energy_unit(unit) and not is_power_unit(unit):
+            issues.append(ValidationIssue("unit", f"unsupported energy or power unit: {unit}"))
+            unit_issue = True
+        elif (has_power and not is_power_unit(unit)) or (has_quantity and not is_energy_unit(unit)):
+            issues.append(ValidationIssue("unit", "unit must match the quantity or power field"))
+            unit_issue = True
+
+    if unit_issue:
         factor, reference_record, method = None, None, "unknown"
     else:
         factor, reference_record, method = _factor_from_record(source, issues)
@@ -129,7 +137,7 @@ def annotate_record(raw: Mapping[str, object]) -> AnnotatedRecord:
             ambient_sink_c,
         )
 
-    if quantity is not None and unit and factor is not None and not dimensional_unit_issue:
+    if quantity is not None and unit and factor is not None and not unit_issue:
         warnings = list(source.get("_warnings", []) or [])
         assumptions = list(source.get("_assumptions", []) or [])
         if "_th" in unit.lower() and source_c is None and sink_c is None and not reference_record:
@@ -192,18 +200,8 @@ def annotate_record(raw: Mapping[str, object]) -> AnnotatedRecord:
         )
         record.update(qq_record.as_dict())
         record["schema_version"] = REPORT_SCHEMA_VERSION
-        if is_power_record:
-            power = record.pop("quantity")
-            exergy_rate = record.pop("accessible_exergy")
-            exergy_rate_unit = record.pop("accessible_exergy_unit")
-            record.update(
-                {
-                    "type": "power",
-                    "power": power,
-                    "accessible_exergy_rate": exergy_rate,
-                    "accessible_exergy_rate_unit": exergy_rate_unit,
-                }
-            )
+        if record["type"] == "power":
+            record.pop("quantity", None)
     else:
         record["notation"] = ""
         record["full_notation"] = ""

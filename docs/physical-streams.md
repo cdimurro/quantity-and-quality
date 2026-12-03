@@ -96,6 +96,11 @@ the energy quantity and the physical-exergy decrease as its quality:
 }
 ```
 
+Fluid and humid-air state temperatures accept `temperature_c` or `temperature_k`.
+Their reference temperature accepts `reference_temperature_c` or
+`reference_temperature_k`. Supply only one unit representation for each
+temperature; both forms are validated and use the same declared state.
+
 Pressure alone does not define a steam state. Supply temperature and pressure,
 pressure and vapor quality, or temperature and vapor quality. Generic latent
 heat is also available when measured mass, latent heat, and phase-change

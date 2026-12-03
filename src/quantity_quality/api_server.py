@@ -6,10 +6,11 @@ from typing import Any, Optional
 
 try:
     from fastapi import Depends, FastAPI, Header, HTTPException, Request
+    from fastapi.exceptions import RequestValidationError
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.openapi.docs import get_swagger_ui_html
     from pydantic import BaseModel, Field
-    from starlette.responses import HTMLResponse
+    from starlette.responses import HTMLResponse, JSONResponse
 except ImportError as exc:  # pragma: no cover - exercised only without API extra
     raise ImportError("API support requires: pip install quantity-and-quality[api]") from exc
 
@@ -40,7 +41,11 @@ from .web_export import build_web_data
 API_VERSION = "v1"
 
 
-class ReportRequest(BaseModel):
+class ApiRequest(BaseModel):
+    model_config = {"strict": True, "allow_inf_nan": False}
+
+
+class ReportRequest(ApiRequest):
     quantity: float = 1.0
     unit: str = "MWh"
     fx: Optional[float] = None
@@ -52,7 +57,7 @@ class ReportRequest(BaseModel):
     tier: str = ""
 
 
-class ParseRequest(BaseModel):
+class ParseRequest(ApiRequest):
     notation: str
     reference: str = ""
     boundary: str = ""
@@ -61,7 +66,7 @@ class ParseRequest(BaseModel):
     tier: str = ""
 
 
-class ThermalRequest(BaseModel):
+class ThermalRequest(ApiRequest):
     quantity: float = 1.0
     unit: str = "MWh_th"
     source_c: float
@@ -72,7 +77,7 @@ class ThermalRequest(BaseModel):
     label: Optional[str] = None
 
 
-class CoolingRequest(BaseModel):
+class CoolingRequest(ApiRequest):
     quantity: float = 1.0
     unit: str = "MWh_cooling"
     cold_service_c: float
@@ -81,7 +86,7 @@ class CoolingRequest(BaseModel):
     label: Optional[str] = None
 
 
-class SolarRequest(BaseModel):
+class SolarRequest(ApiRequest):
     quantity: float = 1.0
     unit: str = "MWh_solar"
     reference_c: float = 20.0
@@ -93,7 +98,7 @@ class SolarRequest(BaseModel):
     area_m2: Optional[float] = None
 
 
-class FuelRequest(BaseModel):
+class FuelRequest(ApiRequest):
     quantity: float = 1.0
     fuel: str = "natural gas"
     basis: str = "HHV"
@@ -101,7 +106,7 @@ class FuelRequest(BaseModel):
     boundary: str = "fuel inventory or fuel-flow meter"
 
 
-class FissionRequest(BaseModel):
+class FissionRequest(ApiRequest):
     quantity: float = 1.0
     fx: float
     unit: str = "MWh_fission"
@@ -112,7 +117,7 @@ class FissionRequest(BaseModel):
     label: Optional[str] = None
 
 
-class StreamRequest(BaseModel):
+class StreamRequest(ApiRequest):
     model_config = {"extra": "forbid"}
 
     stream_type: str
@@ -269,7 +274,7 @@ class StreamRequest(BaseModel):
     dissipation_c: Optional[float] = None
 
 
-class AccountingStageRequest(BaseModel):
+class AccountingStageRequest(ApiRequest):
     model_config = {"extra": "forbid"}
 
     quantity: float
@@ -302,7 +307,7 @@ class AccountingStageRequest(BaseModel):
     source_variable: Optional[str] = None
 
 
-class AppliedExergyRequest(BaseModel):
+class AppliedExergyRequest(ApiRequest):
     model_config = {"extra": "forbid"}
 
     quantity: float
@@ -311,7 +316,7 @@ class AppliedExergyRequest(BaseModel):
     boundary: Optional[str] = None
 
 
-class EnergyServiceRequest(BaseModel):
+class EnergyServiceRequest(ApiRequest):
     model_config = {"extra": "forbid"}
 
     name: str
@@ -322,7 +327,7 @@ class EnergyServiceRequest(BaseModel):
     notes: Optional[str] = None
 
 
-class AccountingRequest(BaseModel):
+class AccountingRequest(ApiRequest):
     model_config = {"extra": "forbid"}
 
     primary: Optional[AccountingStageRequest] = None
@@ -337,7 +342,7 @@ class AccountingRequest(BaseModel):
     boundary: Optional[str] = None
 
 
-class ValidateRequest(BaseModel):
+class ValidateRequest(ApiRequest):
     records: list[dict[str, Any]]
     mapping: Optional[dict[str, Any]] = None
     defaults: Optional[dict[str, Any]] = None
@@ -345,11 +350,11 @@ class ValidateRequest(BaseModel):
     default_sink_c: float = 20.0
 
 
-class ScenarioRequest(BaseModel):
+class ScenarioRequest(ApiRequest):
     scenario: dict[str, Any]
 
 
-class ApiKeyRequest(BaseModel):
+class ApiKeyRequest(ApiRequest):
     email: str = Field(max_length=320)
     name: str = Field(default="", max_length=200)
     organization: str = Field(default="", max_length=200)
@@ -378,6 +383,15 @@ def create_app() -> FastAPI:
             "url": "https://github.com/cdimurro/quantity-and-quality/blob/main/LICENSE",
         },
     )
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_request(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Rejected inputs can contain nonfinite numbers or sensitive values.
+        errors = [
+            {"type": error["type"], "loc": error["loc"], "msg": error["msg"]}
+            for error in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     @app.get("/docs", include_in_schema=False)
     def docs() -> HTMLResponse:
@@ -641,14 +655,12 @@ def create_app() -> FastAPI:
 
     @app.post("/v1/report", include_in_schema=False, dependencies=[Depends(_require_api_key)])
     def report(request: ReportRequest) -> dict:
-        factor = request.exergy_factor if request.exergy_factor is not None else request.fx
-        if factor is None:
-            raise HTTPException(status_code=400, detail="fx or exergy_factor is required")
         record = _or_400(
             lambda: qq.report(
                 request.quantity,
                 request.unit,
-                fx=factor,
+                fx=request.fx,
+                exergy_factor=request.exergy_factor,
                 reference=request.reference,
                 boundary=request.boundary,
                 basis=request.basis,
@@ -752,7 +764,8 @@ def create_app() -> FastAPI:
                 organization=request.organization,
                 intended_use=request.intended_use,
                 terms_version="2026-08-18",
-            )
+            ),
+            preserve_error_detail=True,
         )
         return result.public_dict(include_key=return_keys_in_response())
 
@@ -813,7 +826,7 @@ def _bearer_token(header_value: str) -> str:
     return ""
 
 
-def _or_400(fn):
+def _or_400(fn, *, preserve_error_detail: bool = False):
     try:
         return fn()
     except HTTPException:
@@ -822,6 +835,13 @@ def _or_400(fn):
         raise HTTPException(status_code=400, detail=exc.as_dict()) from exc
     except EnergyAccountingError as exc:
         raise HTTPException(status_code=400, detail=exc.as_dict()) from exc
+    except (ValueError, TypeError) as exc:
+        if preserve_error_detail:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=400,
+            detail={"code": "invalid_input", "message": str(exc)},
+        ) from exc
     except Exception as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 

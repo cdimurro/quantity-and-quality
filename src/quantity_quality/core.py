@@ -376,6 +376,13 @@ def verify_notation(text: str, *, tolerance: Optional[float] = None) -> Notation
         recomputed = petela_exergy_factor(sink_k)
         equation = "fx = 1 - (4/3)(T0/Tsun) + (1/3)(T0/Tsun)^4"
         substitution = f"T0={sink_k:g} K, Tsun={T_SUN_K:g} K"
+    elif "_rad" in parsed.unit.lower() and parsed.source_c is not None:
+        from .physical import blackbody_radiation_exergy_factor
+
+        source_k = float(parsed.source_c) + 273.15
+        recomputed = blackbody_radiation_exergy_factor(source_k, sink_k)
+        equation = "fx = 1 - (4/3)(T0/Th) + (1/3)(T0/Th)^4"
+        substitution = f"T0={sink_k:g} K, Th={source_k:g} K"
     elif parsed.source_c is not None and parsed.return_c is not None:
         recomputed = sensible_heat_exergy_factor_c(
             parsed.source_c,

@@ -294,8 +294,27 @@ def electromagnetic_field_map_energy(
         raise PhysicalCalculationError(
             "missing_input", "field_cells must contain at least one cell", field="field_cells"
         )
+    allowed = {
+        "volume_m3",
+        "electric_field_v_m",
+        "magnetic_flux_density_t",
+        "reference_electric_field_v_m",
+        "reference_magnetic_flux_density_t",
+        "relative_permittivity",
+        "relative_permeability",
+    }
     total_j = 0.0
     for index, cell in enumerate(cells):
+        if not isinstance(cell, Mapping):
+            raise PhysicalCalculationError(
+                "invalid_field_map", f"field_cells[{index}] must be an object", field="field_cells"
+            )
+        unknown = sorted(set(cell) - allowed)
+        if unknown:
+            field = f"field_cells[{index}].{unknown[0]}"
+            raise PhysicalCalculationError(
+                "unknown_input", f"unknown input field: {field}", field=field
+            )
         try:
             total_j += electromagnetic_field_energy(
                 cell["volume_m3"],
@@ -781,6 +800,21 @@ def chemical_mixture_properties(components: Sequence[Mapping[str, object]]) -> d
     chemical_exergy = 0.0
     normalized = []
     for index, component in enumerate(components):
+        if not isinstance(component, Mapping):
+            raise PhysicalCalculationError(
+                "invalid_composition", f"components[{index}] must be an object", field="components"
+            )
+        unknown_fields = set(component) - {
+            "name",
+            "mass_fraction",
+            "heating_value_mj_kg",
+            "chemical_exergy_mj_kg",
+        }
+        if unknown_fields:
+            field = f"components[{index}].{sorted(unknown_fields)[0]}"
+            raise PhysicalCalculationError(
+                "unknown_input", f"unsupported component input: {field}", field=field
+            )
         try:
             fraction = _nonnegative(
                 component["mass_fraction"], f"components[{index}].mass_fraction"
@@ -960,6 +994,22 @@ def plasma_species_energy(
         )
     volume = _positive(volume_m3, "volume_m3")
     reference = _positive(reference_temperature_k, "reference_temperature_k")
+    allowed = {
+        "name",
+        "particle_count",
+        "number_density_m3",
+        "temperature_k",
+        "temperature_ev",
+        "degrees_of_freedom",
+        "mean_kinetic_energy_ev_per_particle",
+        "kinetic_exergy_factor",
+        "particle_mass_kg",
+        "bulk_velocity_m_s",
+        "reference_bulk_velocity_m_s",
+        "internal_energy_ev_per_particle",
+        "internal_exergy_factor",
+        "charge_state",
+    }
     total_energy_j = 0.0
     total_exergy_j = 0.0
     components = []
@@ -970,6 +1020,12 @@ def plasma_species_energy(
                 "invalid_plasma_species",
                 f"plasma_species[{index}] must be an object",
                 field="plasma_species",
+            )
+        unknown = sorted(set(component) - allowed)
+        if unknown:
+            field = f"plasma_species[{index}].{unknown[0]}"
+            raise PhysicalCalculationError(
+                "unknown_input", f"unknown input field: {field}", field=field
             )
         name = str(component.get("name", f"species-{index + 1}"))
         has_count = component.get("particle_count") is not None
@@ -1042,20 +1098,25 @@ def plasma_species_energy(
             )
             distribution = "classical_maxwellian"
             particle_mass = _plasma_particle_mass(component, name)
-            if particle_mass is not None:
-                relativistic_ratio = (
-                    BOLTZMANN_CONSTANT_J_K * temperature / (particle_mass * SPEED_OF_LIGHT_M_S**2)
+            if particle_mass is None:
+                raise PhysicalCalculationError(
+                    "missing_input",
+                    f"plasma_species[{index}] requires particle_mass_kg or a recognized species name to establish the nonrelativistic Maxwellian limit",
+                    field="plasma_species",
                 )
-                if relativistic_ratio >= 0.1:
-                    raise PhysicalCalculationError(
-                        "relativistic_plasma",
-                        f"plasma_species[{index}] is outside the nonrelativistic Maxwellian model; supply mean_kinetic_energy_ev_per_particle and kinetic_exergy_factor from a relativistic distribution model",
-                        field="plasma_species",
-                    )
-                if relativistic_ratio >= 0.01:
-                    warnings.append(
-                        f"{name}: relativistic corrections may be material; use a supplied distribution mean for precision work"
-                    )
+            relativistic_ratio = (
+                BOLTZMANN_CONSTANT_J_K * temperature / (particle_mass * SPEED_OF_LIGHT_M_S**2)
+            )
+            if relativistic_ratio >= 0.1:
+                raise PhysicalCalculationError(
+                    "relativistic_plasma",
+                    f"plasma_species[{index}] is outside the nonrelativistic Maxwellian model; supply mean_kinetic_energy_ev_per_particle and kinetic_exergy_factor from a relativistic distribution model",
+                    field="plasma_species",
+                )
+            if relativistic_ratio >= 0.01:
+                warnings.append(
+                    f"{name}: relativistic corrections may be material; use a supplied distribution mean for precision work"
+                )
         else:
             mean_ev = _nonnegative(
                 component["mean_kinetic_energy_ev_per_particle"],
@@ -1343,6 +1404,10 @@ def _c_to_k(value: object, field: str) -> float:
 
 
 def _finite(value: object, field: str) -> float:
+    if isinstance(value, (str, bool)):
+        raise PhysicalCalculationError(
+            "invalid_number", f"{field} must be a finite number", field=field
+        )
     try:
         number = float(value)
     except (TypeError, ValueError) as exc:

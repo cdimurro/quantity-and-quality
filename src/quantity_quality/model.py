@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Mapping, Optional, Tuple
 
@@ -57,6 +58,8 @@ class QuantityQualityRecord:
                 f"{self.unit} measures volume or mass, not energy; convert it with a "
                 "declared heating value before applying an Exergy Factor"
             )
+        if not (is_energy_unit(self.unit) or is_power_unit(self.unit)):
+            raise ValueError(f"{self.unit} is not a supported energy or power unit")
         # Reuse EnergyReport validation without forcing the old report model on users.
         EnergyReport(
             quantity=self.quantity,
@@ -69,6 +72,8 @@ class QuantityQualityRecord:
             ),
             label=self.label,
         )
+        if not math.isfinite(self.accessible_exergy):
+            raise ValueError("accessible exergy must be finite")
         if self.tier:
             normalize_tier(self.tier)
 
@@ -211,8 +216,9 @@ class QuantityQualityRecord:
         return self.full_notation if full else self.notation
 
     def as_dict(self) -> dict:
+        is_power = is_power_unit(self.unit)
         payload = {
-            "quantity": self.quantity,
+            "power" if is_power else "quantity": self.quantity,
             "unit": self.unit,
             "exergy_factor": self.exergy_factor,
             "fx": self.exergy_factor,
@@ -220,8 +226,10 @@ class QuantityQualityRecord:
             "fidelity_tier": self.fidelity_tier,
             "notation": self.notation,
             "full_notation": self.full_notation,
-            "accessible_exergy": self.accessible_exergy,
-            "accessible_exergy_unit": self.accessible_exergy_unit,
+            "accessible_exergy_rate" if is_power else "accessible_exergy": self.accessible_exergy,
+            "accessible_exergy_rate_unit" if is_power else "accessible_exergy_unit": (
+                self.accessible_exergy_unit
+            ),
             "distinguishability": self.distinguishability,
             "capabilities": list(self.capabilities),
             "missing_context": list(self.missing_context),
@@ -229,7 +237,7 @@ class QuantityQualityRecord:
             "needs_attention": self.needs_attention,
             "method": self.method,
             "method_id": self.method_identifier,
-            "type": "energy",
+            "type": "power" if is_power else "energy",
             "carrier_registry_version": self.carrier_registry_version,
             "reference": self.reference,
             "boundary": self.boundary,

@@ -1,0 +1,205 @@
+{
+  "schema_version": "stem-agent-scientific-script-result/1",
+  "execution_status": "EXECUTED",
+  "reason_code": "EXECUTION_COMPLETED_WITHOUT_INDEPENDENT_VERIFIER",
+  "scientific_outcome": "UNVERIFIABLE",
+  "script_sha256": "d527d2bada8fef7d943b13214d7bc720d60d98adb9ef582114c84bcb2568c739",
+  "resource_limits": {
+    "timeout_seconds": 30,
+    "memory_limit_mib": 512,
+    "memory_limit_enforced": false,
+    "max_result_bytes": 2097152,
+    "max_output_file_bytes": 268435456,
+    "max_output_total_bytes": 536870912
+  },
+  "boundary": {
+    "execution": "TRUSTED_LOCAL_CODE_WITH_AGENT_PERMISSIONS",
+    "security_sandbox": false,
+    "network_isolation": false,
+    "filesystem_isolation": false,
+    "declared_files_hash_checked": true,
+    "verifier_authority": false,
+    "requires_user_approval": true
+  },
+  "training_eligible": false,
+  "local_paths_included": false,
+  "credential_material_included": false,
+  "request_sha256": "c4fc416dc0d8b40b6a8c730dfac93334eb61acaf4966b4b2af54c1f3303f8f53",
+  "input_files": [
+    {
+      "relative_path": "tests/fixtures/real_world_benchmarks.json",
+      "size_bytes": 5817,
+      "sha256": "0a660aa0fa1ba0184baec21cdd498636ec576ca05abaa595fb58c3b774f0c786"
+    },
+    {
+      "relative_path": "src/quantity_quality/core.py",
+      "size_bytes": 23280,
+      "sha256": "ce8a93e9f8d127c43e8d9decdd76f729d248d2dc3e36ffe3f485e2715b88b28f"
+    },
+    {
+      "relative_path": "research/exergy-packet-divergence-20261007/reproduce.py",
+      "size_bytes": 12466,
+      "sha256": "c39e81bccaaad2f9762791456c4ebe2e8844d411a4948d83f75240ca99a70b55"
+    },
+    {
+      "relative_path": "research/exergy-packet-divergence-20261007/unit_provenance.json",
+      "size_bytes": 4758,
+      "sha256": "a58412afdec58eb0cdd4e746184891658554642ab182abaf83eff4ba2228ae13"
+    },
+    {
+      "relative_path": "research/exergy-packet-divergence-20261007/protocol.md",
+      "size_bytes": 4595,
+      "sha256": "6be142af22a07dbb3ed89c95d41eb0890ae59243d89844e63f6bdc12eadf3eb4"
+    }
+  ],
+  "artifacts": [
+    {
+      "relative_path": "research/exergy-packet-divergence-20261007/numbers.json",
+      "status": "DECLARED_OUTPUT_PRESENT",
+      "size_bytes": 7779,
+      "sha256": "44c73728bb14e697d3a126b651e57232b7d466d59d2fba717f8ea82e88468c4c"
+    },
+    {
+      "relative_path": "research/exergy-packet-divergence-20261007/results.md",
+      "status": "DECLARED_OUTPUT_PRESENT",
+      "size_bytes": 5017,
+      "sha256": "b87293c9d9b39c23fe533e8f63ffaa70a63d1302971843eb7a898d17ba63c786"
+    }
+  ],
+  "result": {
+    "claim_limits": [
+      "not a policy replay",
+      "not observed below-ambient behavior",
+      "not a closed destruction account",
+      "not savings or customer utility",
+      "not a technological leap or transfer"
+    ],
+    "passed_rows": 4,
+    "rows": [
+      {
+        "ambient_c": 1.68,
+        "canonical_factor": 0.16984272618060126,
+        "energy_j": 275039999.9997171,
+        "energy_kwh": 76.39999999992142,
+        "environment": {
+          "P0_Pa": 101325,
+          "P0_basis": "declared reference default",
+          "T0_K": 274.83,
+          "composition": "pure liquid H2O reference; restricted thermal model",
+          "id": "xai4heat-L12-2024-11-17 06:00:00-ambient-v1"
+        },
+        "independent_difference_kwh_ex": 3.552713678800501e-15,
+        "independent_entropy_formulation_kwh_ex": "12.975984280184592603234640095061442066599464854917",
+        "integrated_factor_signed": 0.16984272618060126,
+        "logarithmic_mean_k": 331.0577509434549,
+        "observed_sign": "positive: entire primary temperature span above recorded ambient",
+        "pass": true,
+        "pinned_factor": 0.16984272618060126,
+        "return_c": 38.32,
+        "return_factor_signed": 0.11763572735736982,
+        "signed_heat_availability_j": 46713543.40866452,
+        "signed_heat_availability_kwh_ex": 12.975984280184589,
+        "station": "L12",
+        "supply_c": 78.3,
+        "supply_factor_signed": 0.2180110968843363,
+        "timestamp_local_as_recorded": "2024-11-17 06:00:00",
+        "timezone": "not declared in fixture; no UTC conversion inferred",
+        "uncertainty": "sensor/row-specific preprocessing uncertainty not pinned; no calibrated absolute accuracy"
+      },
+      {
+        "ambient_c": 1.76,
+        "canonical_factor": 0.18541863931416325,
+        "energy_j": 659519999.998156,
+        "energy_kwh": 183.19999999948777,
+        "environment": {
+          "P0_Pa": 101325,
+          "P0_basis": "declared reference default",
+          "T0_K": 274.90999999999997,
+          "composition": "pure liquid H2O reference; restricted thermal model",
+          "id": "xai4heat-L17-2024-11-17 06:00:00-ambient-v1"
+        },
+        "independent_difference_kwh_ex": 4.263256414560601e-14,
+        "independent_entropy_formulation_kwh_ex": "33.96869472225975591942881135526059487720570974036",
+        "integrated_factor_signed": 0.18541863931416314,
+        "logarithmic_mean_k": 337.4862392733115,
+        "observed_sign": "positive: entire primary temperature span above recorded ambient",
+        "pass": true,
+        "pinned_factor": 0.18541863931416314,
+        "return_c": 48.56,
+        "return_factor_signed": 0.14547263063007065,
+        "signed_heat_availability_j": 122287301.00013496,
+        "signed_heat_availability_kwh_ex": 33.96869472225971,
+        "station": "L17",
+        "supply_c": 80.62,
+        "supply_factor_signed": 0.22291319218701422,
+        "timestamp_local_as_recorded": "2024-11-17 06:00:00",
+        "timezone": "not declared in fixture; no UTC conversion inferred",
+        "uncertainty": "sensor/row-specific preprocessing uncertainty not pinned; no calibrated absolute accuracy"
+      },
+      {
+        "ambient_c": 2.9,
+        "canonical_factor": 0.16355034803968516,
+        "energy_j": 273599999.9968044,
+        "energy_kwh": 75.99999999911233,
+        "environment": {
+          "P0_Pa": 101325,
+          "P0_basis": "declared reference default",
+          "T0_K": 276.04999999999995,
+          "composition": "pure liquid H2O reference; restricted thermal model",
+          "id": "xai4heat-L22-2024-11-17 06:00:00-ambient-v1"
+        },
+        "independent_difference_kwh_ex": 1.7763568394002505e-15,
+        "independent_entropy_formulation_kwh_ex": "12.429826450870904122132614483581389500802200351567",
+        "integrated_factor_signed": 0.16355034803968527,
+        "logarithmic_mean_k": 330.02584118846295,
+        "observed_sign": "positive: entire primary temperature span above recorded ambient",
+        "pass": true,
+        "pinned_factor": 0.16355034803968527,
+        "return_c": 35.68,
+        "return_factor_signed": 0.10614253796587125,
+        "signed_heat_availability_j": 44747375.22313525,
+        "signed_heat_availability_kwh_ex": 12.429826450870902,
+        "station": "L22",
+        "supply_c": 79.02,
+        "supply_factor_signed": 0.21614561149444877,
+        "timestamp_local_as_recorded": "2024-11-17 06:00:00",
+        "timezone": "not declared in fixture; no UTC conversion inferred",
+        "uncertainty": "sensor/row-specific preprocessing uncertainty not pinned; no calibrated absolute accuracy"
+      },
+      {
+        "ambient_c": 0.54,
+        "canonical_factor": 0.17390747839825038,
+        "energy_j": 616319999.989355,
+        "energy_kwh": 171.19999999704305,
+        "environment": {
+          "P0_Pa": 101325,
+          "P0_basis": "declared reference default",
+          "T0_K": 273.69,
+          "composition": "pure liquid H2O reference; restricted thermal model",
+          "id": "xai4heat-L4-2024-11-17 06:00:00-ambient-v1"
+        },
+        "independent_difference_kwh_ex": 7.105427357601002e-15,
+        "independent_entropy_formulation_kwh_ex": "29.77296030126621590802267382805518266472031850664",
+        "integrated_factor_signed": 0.17390747839825027,
+        "logarithmic_mean_k": 331.3067154624879,
+        "observed_sign": "positive: entire primary temperature span above recorded ambient",
+        "pass": true,
+        "pinned_factor": 0.17390747839825027,
+        "return_c": 36.72,
+        "return_factor_signed": 0.11675864072030206,
+        "signed_heat_availability_j": 107182657.08455835,
+        "signed_heat_availability_kwh_ex": 29.77296030126621,
+        "station": "L4",
+        "supply_c": 80.56,
+        "supply_factor_signed": 0.22623052783353592,
+        "timestamp_local_as_recorded": "2024-11-17 06:00:00",
+        "timezone": "not declared in fixture; no UTC conversion inferred",
+        "uncertainty": "sensor/row-specific preprocessing uncertainty not pinned; no calibrated absolute accuracy"
+      }
+    ],
+    "sample_size": 4,
+    "status": "PASS_DIVERGENCE_SANITY_ONLY",
+    "wall_time_s": 0.20903649999991103
+  },
+  "result_sha256": "fb3210cea9a73921786788106df9bb88198a7804faff9501043caca76a96d0b6"
+}

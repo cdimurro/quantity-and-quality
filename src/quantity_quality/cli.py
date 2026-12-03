@@ -16,9 +16,6 @@ from .adoption import (
     STANDARD_INTEGRATION_POINTS,
 )
 from .api import (
-    cooling as build_cooling,
-)
-from .api import (
     electricity as build_electricity,
 )
 from .api import (
@@ -324,12 +321,27 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     try:
         return int(args.func(args) or 0)
-    except (StreamCalculationError, EnergyAccountingError) as exc:
+    except ValueError as exc:
+        if not isinstance(exc, (StreamCalculationError, EnergyAccountingError)):
+            exc = _cli_input_error(exc)
         if getattr(args, "json", False):
             print(json.dumps({"ok": False, "error": exc.as_dict()}), file=sys.stderr)
         else:
             print(f"error [{exc.code}]: {exc}", file=sys.stderr)
         return 2
+
+
+def _cli_input_error(exc: ValueError) -> StreamCalculationError:
+    message = str(exc)
+    if message == "source temperature must be greater than or equal to sink temperature":
+        return StreamCalculationError("invalid_input", message, field="source_c")
+    if message.startswith("quantity must be"):
+        return StreamCalculationError("invalid_input", message, field="quantity")
+    if message.startswith("unknown fuel/basis preset:"):
+        return StreamCalculationError("invalid_input", message, field="fuel")
+    if message.startswith("expected notation like"):
+        return StreamCalculationError("invalid_input", message, field="notation")
+    return StreamCalculationError("invalid_input", message)
 
 
 def cmd_report(args: argparse.Namespace) -> int:
@@ -387,11 +399,14 @@ def cmd_solar(args: argparse.Namespace) -> int:
 
 
 def cmd_calc_cooling(args: argparse.Namespace) -> int:
-    record = build_cooling(
-        quantity=args.quantity,
-        unit=args.unit,
-        cold_service_c=args.cold_service_c,
-        ambient_sink_c=args.ambient_sink_c,
+    record = calculate_stream(
+        {
+            "stream_type": "cooling",
+            "quantity": args.quantity,
+            "unit": args.unit,
+            "cold_service_c": args.cold_service_c,
+            "ambient_sink_c": args.ambient_sink_c,
+        }
     )
     _emit_report(record.as_dict(), args.json)
     return 0

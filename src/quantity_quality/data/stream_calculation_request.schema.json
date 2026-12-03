@@ -31,7 +31,19 @@
         "thermonuclear",
         "plasma",
         "dissipation",
-        "custom"
+        "custom",
+        "electric",
+        "electrical",
+        "thermal",
+        "heating",
+        "chemical",
+        "shaft",
+        "hydraulic",
+        "pressure",
+        "compressed_air",
+        "friction",
+        "drag",
+        "field"
       ]
     },
     "quantity": {"type": "number", "minimum": 0},
@@ -158,7 +170,7 @@
     "reference_entropy_kj_kg_k": {"type": "number"},
     "cp_j_kg_k": {"type": "number", "exclusiveMinimum": 0},
     "gas_constant_j_kg_k": {"type": "number", "exclusiveMinimum": 0},
-    "property_model": {"type": "string", "enum": ["coolprop", "ideal_gas", "supplied_properties", "refprop"]},
+    "property_model": {"type": "string", "enum": ["coolprop", "ideal", "ideal_gas", "supplied", "supplied_properties", "refprop"]},
     "dry_air_mass_kg": {"type": "number", "minimum": 0},
     "humidity_ratio": {"type": "number", "minimum": 0},
     "reference_humidity_ratio": {"type": "number", "exclusiveMinimum": 0},
@@ -289,13 +301,39 @@
     "dissipation_c": {"type": "number"}
   },
   "$defs": {
+    "totalMass": {
+      "oneOf": [
+        {"required": ["mass"], "not": {"required": ["mass_flow_kg_s"]}},
+        {"required": ["mass_flow_kg_s", "duration_hours"], "not": {"required": ["mass"]}}
+      ]
+    },
+    "fluidTemperature": {"oneOf": [{"required": ["temperature_c"]}, {"required": ["temperature_k"]}]},
+    "fluidPressure": {"anyOf": [{"required": ["pressure_pa"]}, {"required": ["pressure"]}]},
+    "fluidState": {
+      "oneOf": [{"$ref": "#/$defs/fluidTP"}, {"$ref": "#/$defs/fluidPQ"}, {"$ref": "#/$defs/fluidTQ"}],
+      "not": {"required": ["temperature_c", "temperature_k"]}
+    },
+    "fluidInlet": {
+      "oneOf": [
+        {"required": ["inlet_temperature_c", "inlet_pressure_pa"]},
+        {"required": ["inlet_pressure_pa", "inlet_vapor_quality"]},
+        {"required": ["inlet_temperature_c", "inlet_vapor_quality"]}
+      ]
+    },
+    "fluidOutlet": {
+      "oneOf": [
+        {"required": ["outlet_temperature_c", "outlet_pressure_pa"]},
+        {"required": ["outlet_pressure_pa", "outlet_vapor_quality"]},
+        {"required": ["outlet_temperature_c", "outlet_vapor_quality"]}
+      ]
+    },
+    "fluidStateChange": {"allOf": [{"$ref": "#/$defs/fluidInlet"}, {"$ref": "#/$defs/fluidOutlet"}]},
     "suppliedQuantity": {"required": ["quantity", "unit"]},
     "powerDuration": {"required": ["power", "power_unit", "duration_hours"]},
-    "sensibleMass": {
-      "required": ["mass", "specific_heat_kj_kg_k", "source_c", "return_c"]
-    },
+    "sensibleMass": {"required": ["mass", "specific_heat_kj_kg_k", "source_c", "return_c"], "not": {"required": ["mass_flow_kg_s"]}},
     "sensibleFlow": {
-      "required": ["mass_flow_kg_s", "duration_hours", "specific_heat_kj_kg_k", "source_c", "return_c"]
+      "required": ["mass_flow_kg_s", "duration_hours", "specific_heat_kj_kg_k", "source_c", "return_c"],
+      "not": {"required": ["mass"]}
     },
     "fuelMass": {"required": ["mass", "heating_value"]},
     "fuelVolume": {"required": ["volume", "heating_value"]},
@@ -305,20 +343,23 @@
     "electricalCapacitor": {"required": ["capacitance_f", "voltage_v"]},
     "electricalInductor": {"required": ["inductance_h", "current_a"]},
     "electricalBattery": {"required": ["charge_ah", "average_voltage_v"]},
-    "phaseChange": {"required": ["mass", "latent_heat_kj_kg", "phase_change_c"]},
+    "phaseChange": {"required": ["latent_heat_kj_kg", "phase_change_c"], "allOf": [{"$ref": "#/$defs/totalMass"}]},
     "mixtureFuel": {"required": ["mass", "components"]},
     "radiationResource": {"required": ["irradiance_w_m2", "area_m2", "duration_hours"]},
-    "fluidTP": {"required": ["mass", "temperature_c", "pressure_pa"]},
-    "fluidPQ": {"required": ["mass", "pressure_pa", "vapor_quality"]},
-    "fluidTQ": {"required": ["mass", "temperature_c", "vapor_quality"]},
+    "fluidTP": {"allOf": [{"$ref": "#/$defs/totalMass"}, {"$ref": "#/$defs/fluidTemperature"}, {"$ref": "#/$defs/fluidPressure"}]},
+    "fluidPQ": {"required": ["vapor_quality"], "allOf": [{"$ref": "#/$defs/totalMass"}, {"$ref": "#/$defs/fluidPressure"}]},
+    "fluidTQ": {"required": ["vapor_quality"], "allOf": [{"$ref": "#/$defs/totalMass"}, {"$ref": "#/$defs/fluidTemperature"}]},
     "fluidProperties": {
-      "required": ["mass", "enthalpy_kj_kg", "entropy_kj_kg_k", "reference_enthalpy_kj_kg", "reference_entropy_kj_kg_k"]
+      "required": ["enthalpy_kj_kg", "entropy_kj_kg_k", "reference_enthalpy_kj_kg", "reference_entropy_kj_kg_k"],
+      "allOf": [{"$ref": "#/$defs/totalMass"}]
     },
     "fluidStateChangeTP": {
-      "required": ["mass", "inlet_temperature_c", "inlet_pressure_pa", "outlet_temperature_c", "outlet_pressure_pa"]
+      "required": ["inlet_temperature_c", "inlet_pressure_pa", "outlet_temperature_c", "outlet_pressure_pa"],
+      "allOf": [{"$ref": "#/$defs/totalMass"}, {"$ref": "#/$defs/fluidStateChange"}]
     },
     "fluidStateChangePQ": {
-      "required": ["mass", "inlet_pressure_pa", "inlet_vapor_quality", "outlet_pressure_pa", "outlet_vapor_quality"]
+      "required": ["inlet_pressure_pa", "inlet_vapor_quality", "outlet_pressure_pa", "outlet_vapor_quality"],
+      "allOf": [{"$ref": "#/$defs/totalMass"}, {"$ref": "#/$defs/fluidStateChange"}]
     },
     "nuclearInventory": {"required": ["isotope_mass_kg", "atomic_mass_g_mol", "energy_per_fission_mev"]},
     "nuclearReactionSignal": {
@@ -343,7 +384,7 @@
   },
   "allOf": [
     {
-      "if": {"properties": {"stream_type": {"const": "electricity"}}},
+      "if": {"properties": {"stream_type": {"enum": ["electricity", "electric", "electrical"]}}},
       "then": {
         "oneOf": [
           {"$ref": "#/$defs/suppliedQuantity"},
@@ -356,15 +397,15 @@
       }
     },
     {
-      "if": {"properties": {"stream_type": {"const": "mechanical"}}},
+      "if": {"properties": {"stream_type": {"enum": ["mechanical", "shaft", "hydraulic"]}}},
       "then": {
         "anyOf": [
           {"$ref": "#/$defs/suppliedQuantity"},
           {"$ref": "#/$defs/powerDuration"},
           {"required": ["torque_nm", "rotational_speed_rpm", "duration_hours"]},
           {"required": ["moment_of_inertia_kg_m2", "rotational_speed_rpm"]},
-          {"required": ["mass", "velocity_m_s"]},
-          {"required": ["mass", "height_difference_m"]},
+          {"required": ["velocity_m_s"], "allOf": [{"$ref": "#/$defs/totalMass"}]},
+          {"required": ["height_difference_m"], "allOf": [{"$ref": "#/$defs/totalMass"}]},
           {"required": ["spring_constant_n_m", "displacement_m"]},
           {"required": ["pressure_difference", "volume"]},
           {"required": ["pressure_difference", "volume_flow_m3_s", "duration_hours"]}
@@ -372,7 +413,7 @@
       }
     },
     {
-      "if": {"properties": {"stream_type": {"enum": ["electromagnetic_field", "electromagnetic", "em_field"]}}},
+      "if": {"properties": {"stream_type": {"enum": ["electromagnetic_field", "electromagnetic", "em_field", "field"]}}},
       "then": {
         "oneOf": [
           {"$ref": "#/$defs/suppliedQuantity"},
@@ -391,7 +432,7 @@
       }
     },
     {
-      "if": {"properties": {"stream_type": {"const": "heat"}}},
+      "if": {"properties": {"stream_type": {"enum": ["heat", "thermal", "heating"]}}},
       "then": {
         "anyOf": [{"required": ["source_c"]}, {"required": ["phase_change_c"]}],
         "oneOf": [
@@ -404,25 +445,68 @@
       }
     },
     {
-      "if": {"properties": {"stream_type": {"const": "fluid"}}},
+      "if": {"properties": {"stream_type": {"enum": ["fluid", "pressure", "compressed_air"]}}},
       "then": {
-        "anyOf": [
-          {"$ref": "#/$defs/fluidTP"},
-          {"$ref": "#/$defs/fluidPQ"},
-          {"$ref": "#/$defs/fluidTQ"},
-          {"$ref": "#/$defs/fluidProperties"},
-          {"$ref": "#/$defs/fluidStateChangeTP"},
-          {"$ref": "#/$defs/fluidStateChangePQ"}
+        "allOf": [
+          {"$ref": "#/$defs/totalMass"},
+          {
+            "if": {
+              "anyOf": [
+                {"required": ["inlet_temperature_c"]},
+                {"required": ["inlet_pressure_pa"]},
+                {"required": ["inlet_vapor_quality"]},
+                {"required": ["outlet_temperature_c"]},
+                {"required": ["outlet_pressure_pa"]},
+                {"required": ["outlet_vapor_quality"]}
+              ]
+            },
+            "then": {"$ref": "#/$defs/fluidStateChange"},
+            "else": {
+              "if": {
+                "anyOf": [
+                  {
+                    "properties": {"property_model": {"enum": ["supplied", "supplied_properties", "refprop"]}},
+                    "required": ["property_model"]
+                  },
+                  {
+                    "allOf": [
+                      {"not": {"required": ["property_model"]}},
+                      {"anyOf": [{"required": ["enthalpy_kj_kg"]}, {"required": ["entropy_kj_kg_k"]}]}
+                    ]
+                  }
+                ]
+              },
+              "then": {"$ref": "#/$defs/fluidProperties"},
+              "else": {
+                "if": {
+                  "anyOf": [
+                    {"properties": {"property_model": {"enum": ["ideal", "ideal_gas"]}}, "required": ["property_model"]},
+                    {
+                      "allOf": [
+                        {"not": {"required": ["property_model"]}},
+                        {"anyOf": [{"required": ["cp_j_kg_k"]}, {"required": ["gas_constant_j_kg_k"]}]}
+                      ]
+                    }
+                  ]
+                },
+                "then": {"$ref": "#/$defs/fluidTP"},
+                "else": {"$ref": "#/$defs/fluidState"}
+              }
+            }
+          },
+          {"not": {"required": ["reference_temperature_c", "reference_temperature_k"]}}
         ]
       }
     },
     {
       "if": {"properties": {"stream_type": {"const": "humid_air"}}},
       "then": {
-        "required": ["dry_air_mass_kg", "pressure_pa"],
+        "required": ["dry_air_mass_kg"],
         "allOf": [
-          {"anyOf": [{"required": ["temperature_c"]}, {"required": ["temperature_k"]}]},
-          {"anyOf": [{"required": ["humidity_ratio"]}, {"required": ["relative_humidity"]}]}
+          {"$ref": "#/$defs/fluidTemperature"},
+          {"anyOf": [{"required": ["humidity_ratio"]}, {"required": ["relative_humidity"]}]},
+          {"$ref": "#/$defs/fluidPressure"},
+          {"not": {"required": ["reference_temperature_c", "reference_temperature_k"]}}
         ]
       }
     },
@@ -437,7 +521,7 @@
       }
     },
     {
-      "if": {"properties": {"stream_type": {"enum": ["fuel", "biomass", "bioenergy"]}}},
+      "if": {"properties": {"stream_type": {"enum": ["fuel", "biomass", "bioenergy", "chemical"]}}},
       "then": {
         "oneOf": [
           {"$ref": "#/$defs/suppliedQuantity"},
@@ -462,22 +546,26 @@
     {
       "if": {"properties": {"stream_type": {"const": "radiation"}}},
       "then": {
-        "anyOf": [
-          {"$ref": "#/$defs/suppliedQuantity"},
-          {"$ref": "#/$defs/powerDuration"},
-          {"$ref": "#/$defs/radiationResource"}
-        ]
+        "anyOf": [{"$ref": "#/$defs/suppliedQuantity"}, {"$ref": "#/$defs/powerDuration"}, {"$ref": "#/$defs/radiationResource"}],
+        "not": {"anyOf": [{"required": ["reference_c", "reference_temperature_k"]}, {"required": ["reference_temperature_c"]}]}
       }
     },
     {
       "if": {
-        "properties": {
-          "stream_type": {"const": "radiation"},
-          "radiation_model": {"enum": ["spectral_entropy", "measured_entropy"]}
-        },
+        "properties": {"stream_type": {"const": "radiation"}, "radiation_model": {"enum": ["spectral_entropy", "measured_entropy"]}},
         "required": ["radiation_model"]
       },
-      "then": {"required": ["radiation_entropy_j_k"]}
+      "then": {
+        "required": ["radiation_entropy_j_k"],
+        "not": {"anyOf": [{"required": ["source_temperature_k"]}, {"required": ["source_temperature_c"]}]}
+      }
+    },
+    {
+      "if": {
+        "properties": {"stream_type": {"const": "radiation"}, "radiation_model": {"const": "coherent"}},
+        "required": ["radiation_model"]
+      },
+      "then": {"not": {"anyOf": [{"required": ["source_temperature_k"]}, {"required": ["source_temperature_c"]}, {"required": ["radiation_entropy_j_k"]}]}}
     },
     {
       "if": {
@@ -485,25 +573,23 @@
           {"properties": {"stream_type": {"const": "radiation"}}},
           {
             "anyOf": [
-              {
-                "properties": {"radiation_model": {"const": "blackbody"}},
-                "required": ["radiation_model"]
-              },
+              {"properties": {"radiation_model": {"const": "blackbody"}}, "required": ["radiation_model"]},
               {"not": {"required": ["radiation_model"]}}
             ]
           }
         ]
       },
       "then": {
-        "anyOf": [
-          {"required": ["source_temperature_k"]},
-          {"required": ["source_temperature_c"]}
-        ]
+        "oneOf": [{"required": ["source_temperature_k"]}, {"required": ["source_temperature_c"]}],
+        "not": {"required": ["radiation_entropy_j_k"]}
       }
     },
     {
       "if": {"properties": {"stream_type": {"const": "separation"}}},
-      "then": {"required": ["amount_mol", "mole_fractions"], "anyOf": [{"required": ["temperature_k"]}, {"required": ["temperature_c"]}]}
+      "then": {
+        "required": ["amount_mol", "mole_fractions"],
+        "oneOf": [{"required": ["temperature_k"]}, {"required": ["temperature_c"]}]
+      }
     },
     {
       "if": {
@@ -638,7 +724,7 @@
       }
     },
     {
-      "if": {"properties": {"stream_type": {"const": "dissipation"}}},
+      "if": {"properties": {"stream_type": {"enum": ["dissipation", "friction", "drag"]}}},
       "then": {
         "anyOf": [
           {"required": ["friction_force_n", "distance_m"]},

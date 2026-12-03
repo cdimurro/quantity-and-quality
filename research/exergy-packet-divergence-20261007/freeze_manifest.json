@@ -1,0 +1,83 @@
+{
+  "schema_version": "district-heat-sanity-freeze/1",
+  "frozen_date": "2026-10-07",
+  "classification": "CLOSED_PRELIMINARY_SANITY_CHECK_NOT_UTILITY_VERDICT",
+  "sample_size": 4,
+  "scientific_outcome": "UNVERIFIABLE",
+  "practical_utility": "OPEN",
+  "preserved_files": [
+    {
+      "path": "cli-check/numbers.json",
+      "bytes": 7779,
+      "sha256": "f20b9eb735da2c16ce8938979da075c3cc06ba1e8a5a4693cc50fc378f339321",
+      "role": "duplicate_cli_reproduction"
+    },
+    {
+      "path": "cli-check/results.md",
+      "bytes": 5017,
+      "sha256": "30db7112cd7fac0a35ec1f1ede1820130290f56ce3dcd831ccc8a7785af83954",
+      "role": "duplicate_cli_reproduction"
+    },
+    {
+      "path": "decision.md",
+      "bytes": 5221,
+      "sha256": "11ecb2ca58d4c8fb330d43e8e38fbe3b16612d00948e2390df7191b79b0dacc0",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "numbers.json",
+      "bytes": 7779,
+      "sha256": "44c73728bb14e697d3a126b651e57232b7d466d59d2fba717f8ea82e88468c4c",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "protocol.md",
+      "bytes": 4595,
+      "sha256": "6be142af22a07dbb3ed89c95d41eb0890ae59243d89844e63f6bdc12eadf3eb4",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "reproduce.py",
+      "bytes": 12466,
+      "sha256": "c39e81bccaaad2f9762791456c4ebe2e8844d411a4948d83f75240ca99a70b55",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "reproduction_check.json",
+      "bytes": 317,
+      "sha256": "49711f0ff26b6f66a77f7eb5fa4cb738ff2dd23da94bd67adf0e02fc966cc8fd",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "results.md",
+      "bytes": 5017,
+      "sha256": "b87293c9d9b39c23fe533e8f63ffaa70a63d1302971843eb7a898d17ba63c786",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "stem_receipt.json",
+      "bytes": 8837,
+      "sha256": "5a1be02271dfc2c4887d16bb1204958dfc48807d08e43b550929bdabb0e6d2bc",
+      "role": "original_preliminary_artifact"
+    },
+    {
+      "path": "unit_provenance.json",
+      "bytes": 4758,
+      "sha256": "a58412afdec58eb0cdd4e746184891658554642ab182abaf83eff4ba2228ae13",
+      "role": "original_preliminary_artifact"
+    }
+  ],
+  "meter_freeze_verification": {
+    "files_verified": 11,
+    "manifest_path": "C:\\Users\\Chris\\Projects\\ARIA-Engine\\output\\exergy-packet-preliminary-20261007\\freeze_manifest.json",
+    "manifest_sha256": "b27f0700e2345b8dd53c05aa5e0b694b95c657b6682ec12a001fc802a5f01dbc"
+  },
+  "non_claims": [
+    "No consumer-service account",
+    "No recovery opportunity established",
+    "No destruction account",
+    "No electricity saving",
+    "No Phase A verdict",
+    "No technological leap or transfer"
+  ]
+}

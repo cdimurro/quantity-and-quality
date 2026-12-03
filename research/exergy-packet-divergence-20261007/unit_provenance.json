@@ -1,0 +1,23 @@
+{
+  "schema_version": "xai4heat-unit-provenance/1",
+  "source_url": "https://github.com/xai4heat/xai4heat/blob/fc7ee9ada9e2be658914c5b41e572c00e624ad1e/notebooks/2024-25%20data%20pre-processing%20and%20initial%20EDA.ipynb",
+  "source_commit": "fc7ee9ada9e2be658914c5b41e572c00e624ad1e",
+  "source_notebook_sha256": "b0020dc7c502ade3beb14ff542998a91394be1010c4c70e196e778749b162486",
+  "retrieved_material": "Source documentation/code cells only; no new measurement trace",
+  "qizm_unit": "kWh per processed 15-minute interval",
+  "qizm_derivation": "(e - e.shift(1)) * 1000 after 15min resample; subsequent threshold/outlier/interpolation processing",
+  "caveat": "Processed calorimeter-derived intervals, not raw SCADA; row-specific interpolation/uncertainty flags absent",
+  "cells": [
+    {
+      "index": 18,
+      "cell_type": "markdown",
+      "source": "Create a dictionary with datasets for each of the blocks (L4, L8, L12, L17, L22), remove location columns in each of the dataframes, set datetime index on datetime column, set all types to float and sort ascending on datetime index, looking for zero values in e due to calorimeter failures and replacing those values and also other values with NaNs, imputing linearly interpolated values instead of NaNs, introducing heat load, as a difference between the transmitted energy at t0 and t-1 (qizm, KWh), resampling to 15 min periods, strip out of season data.\n\nAlso, the distribution analysis has shown quite a lot of data points with relatively small values of transmitted energy, close to zero. Small consumption difference, which is recorded after stopping the system and network pumps, is a consequence of circulation due to the presence of gravitational lift, which is the result of temperature differences in the pipelines and the implemented distribution network with a slope (in the case of FMEDH, the slope in the network is directed towards the source/boiler room). All this data will be replaced with zero.\n\nBefore any analysis, outliers are removed and replaced with linearly interpolated values. Simple z-score>4 univariate outlier detection was used in this case as it was found as the most appropriate technique.\n\nMerging with weather data was done. Merging with data from Davis meteo station was done. Merging with Thermionyx data was done.\n\nRemoving all columns where there is no data."
+    },
+    {
+      "index": 19,
+      "cell_type": "code",
+      "source": "location_groups = {loc: dfs[dfs['location'] == loc] for loc in dfs['location'].unique()}\ncolumns_to_update = ['t_amb', 't_ref', 't_sup_prim', 't_ret_prim', 't_sup_sec', 't_ret_sec']\n\nfor df in location_groups.values():\n    k = [key for key, value in location_groups.items() if value is df][0]\n\n    df.drop(columns='location', inplace=True)\n    df['datetime'] = pd.to_datetime(df['datetime'])\n    #Is there a zero energy data - calorimeter failures?\n    zero_count = (df['e'] == 0).sum()\n    if(zero_count>0):\n        print('calorimeter failures in ', k, ', number of zero values: ', zero_count, ' replacing with interpolated values..')\n        df['e'] = df['e'].replace(0, np.nan)\n        for column in columns_to_update:\n            df.loc[df['e'].isna(), column] = np.nan\n        df.interpolate(method='linear', inplace=True)\n        df.set_index('datetime', inplace=True)\n\n\n    df = df[~df.index.duplicated(keep='first')]\n    df = df.resample('15min').mean().dropna(how='all')\n\n    for col in df.columns:\n        df[col] = df[col].astype(float)\n    df.sort_index(inplace=True)\n\n    df['qizm']=(df['e']-df['e'].shift(1))*1000\n\n    date_range_season = (df.index >= pd.to_datetime(season_start)) & (df.index < pd.to_datetime(season_end))\n    df = df[date_range_season].copy()\n\n    #Small values of heat load replaced with 0\n    df['qizm'] = df['qizm'].apply(lambda x: 0 if x <= 31 else x)\n\n    #Replacing outliers with linearly interpolated values\n    zs = zscore(df['qizm'])\n    df.loc[np.abs(zs) > 4, 'qizm'] = np.nan\n    df['qizm'] = df['qizm'].interpolate(method='linear')\n\n    #Dropping columns\n    df.drop(columns=['e', 'pe'], inplace=True)\n\n    #Merging with weather data\n    df = pd.merge(df, dfw, left_index=True, right_index=True, how='inner')\n\n    #Merging with Davis data\n    df = pd.merge(df, dfd, left_index=True, right_index=True, how='left')\n\n    #Merging with Thermionyx data\n    if k in location_groups_t and location_groups_t[k] is not None:\n        df = pd.merge(df, location_groups_t[k], left_index=True, right_index=True, how='left')\n\n    df.dropna(axis=1, how='all', inplace=True)\n\n    location_groups[k] = df"
+    }
+  ],
+  "fixture_sha256": "0a660aa0fa1ba0184baec21cdd498636ec576ca05abaa595fb58c3b774f0c786"
+}

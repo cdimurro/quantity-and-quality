@@ -63,6 +63,7 @@ from .units import (
     convert_power,
     fuel_volume_conversion,
     is_energy_unit,
+    split_unit,
 )
 
 STREAM_CALCULATION_SCHEMA_VERSION = "1.2"
@@ -469,12 +470,16 @@ def calculate_stream(request: Mapping[str, object]) -> QuantityQualityRecord:
     if not isinstance(request, Mapping):
         raise StreamCalculationError("invalid_request", "request must be an object")
     data = {str(key): value for key, value in request.items() if value is not None}
-    unknown = sorted(set(data) - _REQUEST_FIELDS)
+    unknown = sorted({str(key) for key in request} - _REQUEST_FIELDS)
     if unknown:
         raise StreamCalculationError(
             "unknown_input",
             f"unknown input field: {unknown[0]}",
             field=unknown[0],
+        )
+    if "fx" in data and "exergy_factor" in data:
+        raise StreamCalculationError(
+            "conflicting_inputs", "provide fx or exergy_factor, not both", field="fx"
         )
     raw_type = str(data.get("stream_type", "")).strip().lower().replace("-", "_")
     stream_type = _STREAM_ALIASES.get(raw_type, raw_type)
@@ -517,11 +522,27 @@ def calculate_stream(request: Mapping[str, object]) -> QuantityQualityRecord:
         record, quantity_method = _heat_stream(data)
     elif stream_type == "cooling":
         quantity, unit, quantity_method = _common_quantity(data, suffix="_cooling")
+        cold_service_c = _required_number(data, "cold_service_c")
+        ambient_sink_c = _required_number(data, "ambient_sink_c")
+        for field, value in (
+            ("cold_service_c", cold_service_c),
+            ("ambient_sink_c", ambient_sink_c),
+        ):
+            if value <= -273.15:
+                raise StreamCalculationError(
+                    "out_of_range", f"{field} must be above absolute zero", field=field
+                )
+        if cold_service_c > ambient_sink_c:
+            raise StreamCalculationError(
+                "invalid_temperature_order",
+                "ambient sink must be warmer than or equal to the cold service",
+                field="cold_service_c",
+            )
         record = cooling(
             quantity=quantity,
             unit=unit,
-            cold_service_c=_required_number(data, "cold_service_c"),
-            ambient_sink_c=_required_number(data, "ambient_sink_c"),
+            cold_service_c=cold_service_c,
+            ambient_sink_c=ambient_sink_c,
             label=_label(data),
         )
     elif stream_type == "solar":
@@ -933,7 +954,8 @@ def stream_capabilities() -> dict:
 
 def _electricity_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, str]:
     measurement_paths = {
-        "current": "current_a" in data or ("voltage_v" in data and "duration_hours" in data),
+        "current": ("current_a" in data and "inductance_h" not in data)
+        or ("voltage_v" in data and "duration_hours" in data),
         "capacitor": "capacitance_f" in data,
         "inductor": "inductance_h" in data,
         "battery": "charge_ah" in data or "average_voltage_v" in data,
@@ -1235,6 +1257,24 @@ def _heat_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, str
         source_c = _required_number(data, "source_c")
     sink_c = _optional_number(data, "sink_c", 20.0)
     return_c = _optional_number(data, "return_c", None)
+    source_field = "phase_change_c" if has_latent else "source_c"
+    for field, value in ((source_field, source_c), ("sink_c", sink_c), ("return_c", return_c)):
+        if value is not None and value <= -273.15:
+            raise StreamCalculationError(
+                "out_of_range", f"{field} must be above absolute zero", field=field
+            )
+    if source_c < sink_c:
+        raise StreamCalculationError(
+            "invalid_temperature_order",
+            "source temperature must not be below sink",
+            field=source_field,
+        )
+    if return_c is not None and not sink_c <= return_c < source_c:
+        raise StreamCalculationError(
+            "invalid_temperature_order",
+            "return must be below source and not below sink",
+            field="return_c",
+        )
 
     if has_latent:
         if any(key in data for key in ("quantity", "power", "specific_heat_kj_kg_k", "return_c")):
@@ -1385,6 +1425,16 @@ def _radiation_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord
     else:
         quantity, unit, quantity_method = _common_quantity(data, suffix="_rad")
     model = str(data.get("radiation_model", "blackbody")).strip().lower()
+    inapplicable = [field for field in ("reference_temperature_c",) if field in data]
+    if model != "blackbody":
+        inapplicable.extend(
+            field for field in ("source_temperature_k", "source_temperature_c") if field in data
+        )
+    if inapplicable:
+        field = inapplicable[0]
+        raise StreamCalculationError(
+            "inapplicable_input", f"{field} is not used by the {model} radiation model", field=field
+        )
     if "reference_temperature_k" in data and "reference_c" in data:
         raise StreamCalculationError(
             "conflicting_inputs",
@@ -1481,7 +1531,7 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
     has_state_change = any(key.startswith(("inlet_", "outlet_")) for key in data)
     if has_state_change:
         output_unit = str(data.get("output_unit", "kWh"))
-        reference_c = _optional_number(data, "reference_temperature_c", 20.0)
+        reference_c = _reference_temperature_c(data)
         reference_pressure = _optional_number(data, "reference_pressure_pa", 101_325.0)
         result = _physical_call(
             fluid_state_change_exergy,
@@ -1550,7 +1600,7 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
             model = "ideal_gas"
         else:
             model = "coolprop"
-    reference_c = _optional_number(data, "reference_temperature_c", 20.0)
+    reference_c = _reference_temperature_c(data)
     reference_pressure = _optional_number(data, "reference_pressure_pa", 101_325.0)
     if model in {"supplied", "supplied_properties", "refprop"}:
         quantity = _physical_call(
@@ -1606,8 +1656,16 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
             fluid_physical_exergy,
             str(data.get("fluid", "Air")),
             mass_kg,
-            temperature_c=_optional_number(data, "temperature_c", None),
-            pressure_pa=_optional_number(data, "pressure_pa", None),
+            temperature_c=(
+                _temperature_k(data, "temperature") - 273.15
+                if "temperature_k" in data or "temperature_c" in data
+                else None
+            ),
+            pressure_pa=(
+                _pressure_pa(data, "pressure")
+                if "pressure_pa" in data or "pressure" in data
+                else None
+            ),
             vapor_quality=_optional_number(data, "vapor_quality", None),
             reference_temperature_c=reference_c,
             reference_pressure_pa=reference_pressure,
@@ -1648,7 +1706,7 @@ def _humid_air_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord
     dry_air_mass = _required_number(data, "dry_air_mass_kg", nonnegative=True)
     temperature_k = _temperature_k(data, "temperature")
     pressure_pa = _pressure_pa(data, "pressure")
-    reference_c = _optional_number(data, "reference_temperature_c", 20.0)
+    reference_c = _reference_temperature_c(data)
     reference_pressure = _optional_number(data, "reference_pressure_pa", 101_325.0)
     backend_metadata = {}
     if "humidity_ratio" in data:
@@ -2608,9 +2666,17 @@ def _common_quantity(data: Mapping[str, object], *, suffix: str) -> Tuple[float,
 
 
 def _ensure_suffix(unit: str, suffix: str) -> str:
-    if not suffix or "_" in unit:
+    if not suffix:
         return unit
-    return f"{unit}{suffix}"
+    base, carrier = split_unit(unit)
+    if carrier and carrier.lower() != suffix.lower():
+        raise StreamCalculationError(
+            "invalid_carrier",
+            f"{unit} conflicts with the calculated {suffix} carrier",
+            field="unit",
+        )
+    base = base if "_" in unit else unit
+    return unit if carrier else f"{base}{suffix}"
 
 
 def _carrier_unit(unit: str, suffix: str) -> str:
@@ -2677,6 +2743,10 @@ def _total_mass_kg(data: Mapping[str, object]) -> float:
 def _temperature_k(data: Mapping[str, object], prefix: str) -> float:
     key_k = f"{prefix}_k"
     key_c = f"{prefix}_c"
+    if key_k in data and key_c in data:
+        raise StreamCalculationError(
+            "conflicting_inputs", f"provide {key_k} or {key_c}, not both", field=key_k
+        )
     if key_k in data:
         temperature = _required_number(data, key_k, positive=True)
     elif key_c in data:
@@ -2688,6 +2758,12 @@ def _temperature_k(data: Mapping[str, object], prefix: str) -> float:
     else:
         raise StreamCalculationError("missing_input", f"provide {key_k} or {key_c}", field=key_k)
     return temperature
+
+
+def _reference_temperature_c(data: Mapping[str, object]) -> float:
+    if "reference_temperature_k" in data or "reference_temperature_c" in data:
+        return _temperature_k(data, "reference_temperature") - 273.15
+    return 20.0
 
 
 def _pressure_pa(data: Mapping[str, object], prefix: str) -> float:
@@ -2765,6 +2841,12 @@ def _nuclear_channels(
                 "invalid_channels",
                 f"reaction_channels[{index}] must be an object",
                 field="reaction_channels",
+            )
+        unknown_fields = set(raw) - {"name", "carrier", "fraction", "exergy_factor"}
+        if unknown_fields:
+            field = f"reaction_channels[{index}].{sorted(unknown_fields)[0]}"
+            raise StreamCalculationError(
+                "unknown_input", f"unsupported reaction channel input: {field}", field=field
             )
         name = str(raw.get("name", "")).strip()
         carrier = str(raw.get("carrier", "")).strip().lower().replace("-", "_")
@@ -2880,7 +2962,7 @@ def _optional_number(
 
 
 def _finite_number(value: object, field: str) -> float:
-    if isinstance(value, bool):
+    if isinstance(value, (str, bool)):
         raise StreamCalculationError(
             "invalid_number", f"{field} must be a finite number", field=field
         )
