@@ -1,14 +1,19 @@
 """Local Model Context Protocol server for Quantity + Quality.
 
-The server uses the installed library directly over MCP stdio. It does not call
-the hosted HTTP API and therefore does not require an API key, account, or
-network connection. The optional ``mcp`` dependency keeps the core package
-small; install it with ``quantity-and-quality[mcp]``.
+The server calls the installed deterministic library directly over MCP stdio.
+It does not call the hosted HTTP API and therefore needs no API key, account,
+or network connection. It speaks the shared zero-dependency stdlib kit when the
+Exergy Lab monorepo is importable and the bundled inline fallback otherwise.
 """
 
 from __future__ import annotations
 
 from typing import Any, Optional
+
+try:  # monorepo / editable install: one shared zero-dependency kit
+    from exergy_analyst.mcp_kit import Server
+except ImportError:  # pragma: no cover - standalone install outside the monorepo
+    from ._mcp_fallback import Server
 
 from .accounting import account_energy_chain
 from .api import cooling as _cooling
@@ -26,24 +31,19 @@ def create_mcp_server(
     streamable_http_path: str = "/mcp",
     stateless_http: bool = False,
     host: str = "127.0.0.1",
-):
+) -> Server:
     """Build the MCP server and register the public, keyless calculation tools."""
 
-    try:
-        from mcp.server.fastmcp import FastMCP
-    except ImportError as exc:  # pragma: no cover - depends on optional extra
-        raise RuntimeError("MCP support requires: pip install quantity-and-quality[mcp]") from exc
-
-    server = FastMCP(
+    # The shared kit speaks stdio only. The HTTP options stay accepted so
+    # existing host configuration keeps importing and constructing the server.
+    _ = streamable_http_path, stateless_http, host
+    server = Server(
         "Quantity and Quality",
         instructions=(
             "Calculate energy quantity, Exergy Factor, accessible exergy, and "
             "Applied Exergy. This local server calls the deterministic Python "
             "library directly; no API key or network access is used."
         ),
-        streamable_http_path=streamable_http_path,
-        stateless_http=stateless_http,
-        host=host,
     )
 
     @server.tool()
@@ -143,11 +143,11 @@ def create_mcp_server(
     return server
 
 
-def run_mcp_server(transport: str = "stdio") -> None:
-    """Run the local MCP server over stdio or streamable HTTP."""
+def run_mcp_server(transport: str = "stdio") -> int:
+    """Run the local MCP server over stdio."""
 
-    create_mcp_server().run(transport=transport)
+    return create_mcp_server().run(transport=transport)
 
 
 if __name__ == "__main__":  # pragma: no cover - exercised by an MCP host
-    run_mcp_server()
+    raise SystemExit(run_mcp_server())
