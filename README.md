@@ -27,6 +27,7 @@ record, then turn it into an auditable decision.**
 | **Quantity and Quality** | You need the canonical `fx` calculation kernel, CLI, schemas, API, and keyless MCP server (`quantity-quality-mcp`). |
 | **[Exergy Ledger](https://github.com/cdimurro/exergy-ledger)** | You need the open glocal physical-state energy-quality database, SQLite views, Parquet exports, and MCP server (`exergy-ledger-mcp`). |
 | **[The Exergy Imperative](https://github.com/cdimurro/the-exergy-imperative)** | You need to turn utility, telemetry, or ledger data into prioritized losses, emissions, health screens, economics, and reports (`exergy-mcp`). |
+| **[Information Physics](https://github.com/cdimurro/information-physics)** | You need the physics of information capital: observation channels, identifiability, and the value of information for physical and living systems. |
 
 Conventional energy records usually provide only a quantity:
 
@@ -73,6 +74,37 @@ calculator, spreadsheet, script, database, API, or AI-agent workflow.
 
 The browser calculator stays intentionally simple. Advanced and auditable paths
 live in the library, CLI, schemas, and optional API.
+
+All five repositories are MIT-licensed and stack one way: `exergy-factor`
+(notation) -> `quantity-and-quality` (this kernel) -> `exergy-ledger` (physical
+state) -> `the-exergy-imperative` (consequences) -> `information-physics` (what
+to observe and what it is worth).
+
+### Exergy matching
+
+Exergy matching asks whether a source's quality fits the quality a task needs.
+The gap is exergy destruction, and by Gouy-Stodola it is entropy generation:
+
+```text
+X_dest = X_source - X_demand = T0 x S_gen
+```
+
+```bash
+quantity-quality match --source-fx 1.04 --demand-fx 0.120 --eff 0.95 --json
+quantity-quality match --source-fx 1.0 --demand-fx 0.120 --cop 4.0
+```
+
+A 95 % gas boiler at `fx = 1.04` and a COP 4.0 electric heat pump deliver the
+same 0.120 MWh_ex of heat, but the boiler destroys about 0.975 MWh_ex while the
+heat pump destroys about 0.13 MWh_ex. A declared COP is checked against the
+Second Law: an impossible COP raises `ValueError` instead of reporting a gain.
+
+The same module cascades a high-temperature source through ordered thermal
+demands (`thermal_cascade_match`), and prices chemical separation
+(`minimum_separation_work_mwh_per_t`) so that concentrating 0.5 % ore can be
+compared with recovering 25 % secondary feedstock (`circularity_exergy_advantage`).
+Separation work is the reversible ideal-mixture limit: a lower bound, not a
+process prediction.
 
 ## Install
 

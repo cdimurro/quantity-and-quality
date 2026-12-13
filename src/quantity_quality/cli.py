@@ -38,6 +38,7 @@ from .api import (
 )
 from .clean import clean_file
 from .core import solar_exergy_rate, verify_notation
+from .matching import assess_exergy_match
 from .records import REPORT_SCHEMA_VERSION
 from .reference import filter_reference_examples
 from .registry import registry_as_dict
@@ -272,6 +273,25 @@ def build_parser() -> argparse.ArgumentParser:
         "--json-schema", action="store_true", help="Emit the accounting request JSON Schema."
     )
     account.set_defaults(func=cmd_account)
+
+    match = subparsers.add_parser(
+        "match",
+        help="Match source quality to demand quality and account for the exergy destroyed.",
+    )
+    match.add_argument("--source-fx", type=float, required=True)
+    match.add_argument("--demand-fx", type=float, required=True)
+    match.add_argument("--energy", type=float, default=1.0, help="Demand energy delivered.")
+    match.add_argument("--eff", type=float, default=1.0, help="First-law efficiency in (0, 1].")
+    match.add_argument(
+        "--cop",
+        type=float,
+        default=None,
+        help="Coefficient of performance for a heat pump or chiller; replaces --eff.",
+    )
+    match.add_argument("--sink-c", type=float, default=20.0)
+    match.add_argument("--unit", default="MWh")
+    match.add_argument("--json", action="store_true", help="Emit JSON instead of text.")
+    match.set_defaults(func=cmd_match)
 
     export_web = subparsers.add_parser(
         "export-web-data", help="Export static website reference data."
@@ -686,6 +706,33 @@ def cmd_account(args: argparse.Namespace) -> int:
     if result.get("service"):
         service = result["service"]
         print(f"Energy service: {service['quantity']:.6g} {service['unit']} ({service['name']})")
+    return 0
+
+
+def cmd_match(args: argparse.Namespace) -> int:
+    result = assess_exergy_match(
+        args.source_fx,
+        args.demand_fx,
+        demand_energy=args.energy,
+        first_law_efficiency=args.eff,
+        cop=args.cop,
+        sink_c=args.sink_c,
+        unit=args.unit,
+    )
+    payload = result.as_dict()
+    if args.json:
+        _emit_json({"schema_version": REPORT_SCHEMA_VERSION, "match": payload})
+        return 0
+    print(f"match: source fx = {payload['source_fx']:.3f}, demand fx = {payload['demand_fx']:.3f}")
+    print(f"grade: {payload['match_grade']}")
+    print(f"source energy: {payload['source_energy']:.6g} {payload['unit']}")
+    print(f"demand energy: {payload['demand_energy']:.6g} {payload['unit']}")
+    print(f"source exergy: {payload['source_exergy']:.6g} MWh_ex")
+    print(f"demand exergy: {payload['demand_exergy']:.6g} MWh_ex")
+    print(f"exergy destroyed: {payload['exergy_destroyed']:.6g} MWh_ex")
+    print(f"entropy generated: {payload['entropy_generated_mj_per_k']:.6g} MJ/K")
+    print(f"matching efficiency: {payload['matching_efficiency']:.4f}")
+    print(f"recommendation: {payload['recommendation']}")
     return 0
 
 

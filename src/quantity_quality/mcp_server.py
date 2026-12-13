@@ -20,6 +20,10 @@ from .accounting import account_energy_chain
 from .api import cooling as _cooling
 from .api import report as _report
 from .api import thermal as _thermal
+from .matching import assess_exergy_match as _assess_exergy_match
+from .matching import circularity_exergy_advantage as _circularity_exergy_advantage
+from .matching import minimum_separation_work_mwh_per_t as _minimum_separation_work
+from .matching import thermal_cascade_match as _thermal_cascade_match
 from .reference import filter_reference_examples, get_reference_example
 from .registry import registry_as_dict
 from .streams import calculate_stream as _calculate_stream
@@ -113,6 +117,83 @@ def create_mcp_server(
         """List supported stream types and their calculation capabilities."""
 
         return _stream_capabilities()
+
+    @server.tool()
+    def assess_exergy_match(
+        source_fx: float,
+        demand_fx: float,
+        demand_energy: float = 1.0,
+        first_law_efficiency: float = 1.0,
+        cop: Optional[float] = None,
+        sink_c: float = 20.0,
+        unit: str = "MWh",
+    ) -> dict[str, Any]:
+        """Match source quality to demand quality and report exergy destruction."""
+
+        return _assess_exergy_match(
+            source_fx,
+            demand_fx,
+            demand_energy=demand_energy,
+            first_law_efficiency=first_law_efficiency,
+            cop=cop,
+            sink_c=sink_c,
+            unit=unit,
+        ).as_dict()
+
+    @server.tool()
+    def thermal_cascade_match(
+        source_temp_c: float,
+        demands: list[list[float]],
+        sink_c: float = 20.0,
+        unit: str = "MWh",
+    ) -> dict[str, Any]:
+        """Compare cascaded versus direct heating of ordered thermal demands."""
+
+        return _thermal_cascade_match(
+            source_temp_c,
+            [(float(temperature_c), float(energy)) for temperature_c, energy in demands],
+            sink_c=sink_c,
+            unit=unit,
+        ).as_dict()
+
+    @server.tool()
+    def minimum_separation_work(
+        target_mole_fraction: float,
+        molar_mass_g_per_mol: float,
+        recovery_fraction: float = 1.0,
+        sink_c: float = 20.0,
+    ) -> dict[str, Any]:
+        """Ideal minimum separation work in MWh_ex per tonne of recovered species."""
+
+        return {
+            "minimum_separation_work_mwh_ex_per_t": _minimum_separation_work(
+                target_mole_fraction,
+                molar_mass_g_per_mol=molar_mass_g_per_mol,
+                recovery_fraction=recovery_fraction,
+                sink_c=sink_c,
+            ),
+            "unit": "MWh_ex/t",
+        }
+
+    @server.tool()
+    def circularity_exergy_advantage(
+        virgin_mole_fraction: float,
+        secondary_mole_fraction: float,
+        molar_mass_g_per_mol: float,
+        reduction_gibbs_mj_per_kg: float = 0.0,
+        secondary_needs_reduction: bool = False,
+        sink_c: float = 20.0,
+    ) -> dict[str, Any]:
+        """Compare minimum exergy for virgin ore versus secondary feedstock recovery."""
+
+        return _circularity_exergy_advantage(
+            virgin_mole_fraction,
+            secondary_mole_fraction,
+            molar_mass_g_per_mol=molar_mass_g_per_mol,
+            reduction_gibbs_mj_per_kg=reduction_gibbs_mj_per_kg,
+            secondary_needs_reduction=secondary_needs_reduction,
+            sink_c=sink_c,
+        ).as_dict()
 
     @server.tool()
     def registry() -> list[dict[str, Any]]:

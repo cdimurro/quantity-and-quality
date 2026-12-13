@@ -1,6 +1,6 @@
 """Quantity plus Exergy Factor reporting helpers."""
 
-__version__ = "0.13.5"
+__version__ = "0.14.0"
 
 from .accounting import (
     ENERGY_ACCOUNTING_METHODS,
@@ -107,6 +107,18 @@ from .intervals import (
     ThermalIntervalInput,
     f3_thermal_summary,
     thermal_interval,
+)
+from .matching import (
+    CircularityExergyComparison,
+    ExergyMatchResult,
+    ThermalCascadeResult,
+    ThermalCascadeStage,
+    assess_exergy_match,
+    circularity_exergy_advantage,
+    entropy_generated,
+    exergy_destroyed,
+    minimum_separation_work_mwh_per_t,
+    thermal_cascade_match,
 )
 from .model import QuantityQualityRecord
 from .physical import (
@@ -269,6 +281,10 @@ __all__ = [
     "FUEL_FACTORS",
     "FIDELITY_TIERS",
     "F3ThermalSummary",
+    "CircularityExergyComparison",
+    "ExergyMatchResult",
+    "ThermalCascadeResult",
+    "ThermalCascadeStage",
     "FidelityTierDefinition",
     "INPUT_PATTERNS",
     "NotationVerification",
@@ -293,6 +309,7 @@ __all__ = [
     "annotate_record",
     "annotate_records",
     "assess_distinguishability",
+    "assess_exergy_match",
     "chemical",
     "chemical_exergy_factor",
     "clean_dataframe",
@@ -304,6 +321,7 @@ __all__ = [
     "clean_summary",
     "clean_url",
     "compare",
+    "circularity_exergy_advantage",
     "conformance_contract_sha256",
     "conformance_issues",
     "convert_energy",
@@ -312,6 +330,7 @@ __all__ = [
     "cooling",
     "cooling_exergy_factor_c",
     "electricity",
+    "entropy_generated",
     "efficiency_from_loss_angle",
     "exergy_capital_efficiency",
     "exergy_capital_efficiency_for_record",
@@ -319,6 +338,7 @@ __all__ = [
     "exergy_loss_angle",
     "exergy_loss_angle_from_efficiency",
     "exergy_unit",
+    "exergy_destroyed",
     "f3_thermal_summary",
     "filter_reference_examples",
     "fission",
@@ -375,6 +395,7 @@ __all__ = [
     "load_record_schema",
     "load_scenario",
     "minimum_record_fields",
+    "minimum_separation_work_mwh_per_t",
     "record_from_mapping",
     "RECORD_SCHEMA_ID",
     "STREAM_REQUEST_SCHEMA_ID",
@@ -383,6 +404,7 @@ __all__ = [
     "scenario_to_markdown",
     "scenario_to_table",
     "tiers_as_dict",
+    "thermal_cascade_match",
     "WEB_DATA_SCHEMA_VERSION",
     "WEB_PRESET_REFERENCE_IDS",
     "build_web_data",

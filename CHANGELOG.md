@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.0 - Exergy matching, thermal cascades, and separation work
+
+- Add `matching.py`: `assess_exergy_match` (with `first_law_efficiency` or a
+  heat-pump `cop` and a strict Second-Law guard), `exergy_destroyed`, and
+  `entropy_generated` (Gouy-Stodola, `MJ/K`), returning `ExergyMatchResult`
+  grades and physical recommendations.
+- Add `thermal_cascade_match` (`ThermalCascadeStage`, `ThermalCascadeResult`)
+  comparing cascaded against un-cascaded direct heating.
+- Add `minimum_separation_work_mwh_per_t` and `circularity_exergy_advantage`
+  (`CircularityExergyComparison`) in `separation.py` for ideal-mixture minimum
+  work and virgin-ore versus secondary-feedstock comparisons.
+- Add the `match` CLI subcommand and four MCP tools: `assess_exergy_match`,
+  `thermal_cascade_match`, `minimum_separation_work`, and
+  `circularity_exergy_advantage`.
+- Document the MIT five-repo Exergy Lab stack, now including
+  `information-physics`.
+
 ## 0.13.5 - 2026-12-13 - Python 3.9/3.10 MCP schema compatibility
 
 - Fix `_mcp_fallback._annotation_schema` handling of `types.GenericAlias`
