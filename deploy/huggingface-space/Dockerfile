@@ -15,7 +15,7 @@ WORKDIR /home/user/app
 
 RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir \
-      "quantity-and-quality[api,mcp,fluids]==0.13.3"
+      "quantity-and-quality[api,mcp,fluids]==0.13.4"
 
 COPY --chown=user app.py /home/user/app/app.py
 

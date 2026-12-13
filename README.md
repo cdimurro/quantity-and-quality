@@ -23,9 +23,10 @@ record, then turn it into an auditable decision.**
 
 | Product | Use it when |
 |---|---|
-| **[Exergy Factor](https://exergyfactor.com)** | You need a free, no-install calculator for one or a few energy records. |
-| **Quantity and Quality** | You need the canonical calculation kernel, CLI, schemas, API, or batch reporting standard. |
-| **[The Exergy Imperative](https://github.com/cdimurro/the-exergy-imperative)** | You need to turn utility or telemetry data into prioritized losses, emissions, health screens, economics, and reports. |
+| **[Exergy Factor](https://exergyfactor.com)** | You need a free, no-install browser calculator, cost analyzer, and hosted API. |
+| **Quantity and Quality** | You need the canonical `fx` calculation kernel, CLI, schemas, API, and keyless MCP server (`quantity-quality-mcp`). |
+| **[Exergy Ledger](https://github.com/cdimurro/exergy-ledger)** | You need the open glocal physical-state energy-quality database, SQLite views, Parquet exports, and MCP server (`exergy-ledger-mcp`). |
+| **[The Exergy Imperative](https://github.com/cdimurro/the-exergy-imperative)** | You need to turn utility, telemetry, or ledger data into prioritized losses, emissions, health screens, economics, and reports (`exergy-mcp`). |
 
 Conventional energy records usually provide only a quantity:
 
@@ -86,7 +87,7 @@ Optional integrations are installed only when needed:
 ```bash
 python -m pip install "quantity-and-quality[scenario]"  # YAML scenarios
 python -m pip install "quantity-and-quality[api]"       # HTTP API
-python -m pip install "quantity-and-quality[mcp]"       # keyless MCP server
+python -m pip install "quantity-and-quality[mcp]"       # compatibility extra (MCP is zero-dependency in base install)
 python -m pip install "quantity-and-quality[fluids]"    # Real-fluid properties
 ```
 

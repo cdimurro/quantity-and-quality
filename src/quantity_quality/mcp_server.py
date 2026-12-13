@@ -8,7 +8,8 @@ Exergy Lab monorepo is importable and the bundled inline fallback otherwise.
 
 from __future__ import annotations
 
-from typing import Any, Optional
+import argparse
+from typing import Any, Optional, Sequence
 
 try:  # monorepo / editable install: one shared zero-dependency kit
     from exergy_analyst.mcp_kit import Server
@@ -149,5 +150,17 @@ def run_mcp_server(transport: str = "stdio") -> int:
     return create_mcp_server().run(transport=transport)
 
 
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    """CLI entrypoint for the standalone ``quantity-quality-mcp`` script."""
+
+    parser = argparse.ArgumentParser(
+        prog="quantity-quality-mcp",
+        description="Serve Quantity and Quality calculation tools over MCP stdio.",
+    )
+    parser.add_argument("--transport", choices=("stdio",), default="stdio")
+    args = parser.parse_args(argv)
+    return run_mcp_server(transport=args.transport)
+
+
 if __name__ == "__main__":  # pragma: no cover - exercised by an MCP host
-    raise SystemExit(run_mcp_server())
+    raise SystemExit(main())

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.4 - 2026-12-13 - Zero-dependency MCP server & 4-tool stack alignment
+
+- Serve the local stdio MCP server over the shared zero-dependency Exergy Lab
+  stdlib JSON-RPC kit and add the `quantity-quality-mcp` console entrypoint
+  alongside `quantity-quality mcp-server`.
+- Make the `[mcp]` extra a zero-dependency compatibility extra so
+  `quantity-and-quality`, `exergy-ledger`, and `exergy-imperative` install
+  together without dependency conflicts, and add direct in-memory JSON-RPC
+  regression tests.
+- Harden streaming, model, and HTTP contract regression coverage and update the
+  product-stack documentation to include `exergy-ledger`.
+
 ## 0.13.3 - 2026-10-10 - Reference metadata assessment
 
 - Add `assess_exergy_reference` and its packaged JSON Schema as a dependency-free,
