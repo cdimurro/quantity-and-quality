@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.5 - 2026-12-13 - Python 3.9/3.10 MCP schema compatibility
+
+- Fix `_mcp_fallback._annotation_schema` handling of `types.GenericAlias`
+  (e.g. `dict[str, Any]`) and `types.UnionType` so the zero-dependency MCP
+  server initializes cleanly on Python 3.9 and 3.10 as well as 3.11–3.14.
+- Pin Python 3.9 CI runner to `ubuntu-24.04` where Python 3.9 remains
+  available.
+
 ## 0.13.4 - 2026-12-13 - Zero-dependency MCP server & 4-tool stack alignment
 
 - Serve the local stdio MCP server over the shared zero-dependency Exergy Lab

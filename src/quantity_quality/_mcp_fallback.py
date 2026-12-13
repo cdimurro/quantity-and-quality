@@ -59,7 +59,8 @@ def _annotation_schema(annotation: Any) -> dict[str, Any]:
     if annotation is inspect.Parameter.empty or annotation is Any:
         return {"type": "object"}
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
-    if origin in (typing.Union, types.UnionType):
+    union_types = (typing.Union, getattr(types, "UnionType", typing.Union))
+    if origin in union_types:
         variants = [item for item in args if item is not type(None)]
         schema = (
             _annotation_schema(variants[0])
@@ -70,9 +71,14 @@ def _annotation_schema(annotation: Any) -> dict[str, Any]:
     if origin in (list, tuple, set, frozenset):
         item = _annotation_schema(args[0]) if args else {}
         return {"type": "array", "items": item} if item else {"type": "array"}
-    if isinstance(annotation, type) and issubclass(annotation, collections.abc.Mapping):
+    mapping_target = origin if origin is not None else annotation
+    if (
+        isinstance(mapping_target, type)
+        and not isinstance(mapping_target, types.GenericAlias)
+        and issubclass(mapping_target, collections.abc.Mapping)
+    ):
         return {"type": "object"}
-    return {"type": _JSON_TYPES.get(annotation, "object")}
+    return {"type": _JSON_TYPES.get(mapping_target, "object")}
 
 
 def schema_for(handler: Callable[..., Any]) -> dict[str, Any]:
