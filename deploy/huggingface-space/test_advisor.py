@@ -295,8 +295,9 @@ def test_upgraded_economics_environmental_and_policy_engines():
 def test_stream_advisor_turn_never_flashes_interim_content_before_tools(monkeypatch):
     import asyncio
     import json
-    import httpx
+
     import advisor_agent
+    import httpx
 
     step_payloads = [
         [
