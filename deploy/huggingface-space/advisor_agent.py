@@ -10,7 +10,6 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
-
 from advisor_tools import AdvisorToolRegistry
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"

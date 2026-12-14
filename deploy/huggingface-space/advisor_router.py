@@ -8,12 +8,11 @@ import time
 from collections import defaultdict, deque
 from typing import Any, Literal
 
+from advisor_agent import DEFAULT_MODEL, stream_advisor_turn
+from advisor_tools import AdvisorToolRegistry
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-
-from advisor_agent import DEFAULT_MODEL, stream_advisor_turn
-from advisor_tools import AdvisorToolRegistry
 
 router = APIRouter(prefix="/v1/advisor", tags=["advisor"])
 

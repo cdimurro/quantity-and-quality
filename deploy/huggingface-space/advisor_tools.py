@@ -253,7 +253,8 @@ class AdvisorToolRegistry:
 
         # Layer 5: information-physics
         try:
-            from information_physics.mcp_server import TOOLS as ip_tools, handle_request as ip_handle
+            from information_physics.mcp_server import TOOLS as ip_tools
+            from information_physics.mcp_server import handle_request as ip_handle
 
             self._register_mcp_server(
                 "infophys",
