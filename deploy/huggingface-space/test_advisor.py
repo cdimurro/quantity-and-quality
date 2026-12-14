@@ -291,3 +291,88 @@ def test_upgraded_economics_environmental_and_policy_engines():
         },
     )
     assert ll97["ok"] is True and ll97["result"]["annual_compliance_cost_usd"] == 600 * 268.0
+
+def test_stream_advisor_turn_never_flashes_interim_content_before_tools(monkeypatch):
+    import asyncio
+    import json
+    import httpx
+    import advisor_agent
+
+    step_payloads = [
+        [
+            'data: {"model":"meta/muse-ember-1.1:free","choices":[{"delta":{"reasoning":"Need Carnot factor."}}]}',
+            'data: {"choices":[{"delta":{"content":"Let me compute that first."}}]}',
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"qq_thermal_exergy","arguments":"{\\"quantity\\":10,\\"source_c\\":90,\\"sink_c\\":20}"}}]}}]}',
+            'data: {"choices":[{"finish_reason":"tool_calls","delta":{}}]}',
+            "data: [DONE]",
+        ],
+        [
+            'data: {"choices":[{"delta":{"reasoning":"Formatting final answer."}}]}',
+            'data: {"choices":[{"delta":{"content":"At 90 °C, fx = 0.193."}}]}',
+            'data: {"choices":[{"finish_reason":"stop","delta":{}}]}',
+            "data: [DONE]",
+        ],
+    ]
+    call_idx = {"n": 0}
+
+    class FakeResp:
+        def __init__(self, lines):
+            self.status_code = 200
+            self._lines = lines
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def aiter_lines(self):
+            for line in self._lines:
+                yield line
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, method, url, headers=None, json=None):
+            lines = step_payloads[call_idx["n"]]
+            call_idx["n"] += 1
+            return FakeResp(lines)
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+
+    async def collect():
+        reg = AdvisorToolRegistry()
+        frames = []
+        async for frame in advisor_agent.stream_advisor_turn(
+            registry=reg,
+            messages=[{"role": "user", "content": "What is fx at 90 C?"}],
+            api_key="test-key",
+            reasoning_effort="medium",
+        ):
+            ev = None
+            data = None
+            for line in frame.splitlines():
+                if line.startswith("event: "):
+                    ev = line[7:].strip()
+                elif line.startswith("data: "):
+                    data = json.loads(line[6:])
+            frames.append((ev, data))
+        return frames
+
+    frames = asyncio.run(collect())
+    events = [ev for ev, _ in frames]
+    assert "clear_interim" not in events
+    first_delta = events.index("delta")
+    tool_result_idx = events.index("tool_result")
+    assert first_delta > tool_result_idx
+    delta_text = "".join(d["text"] for ev, d in frames if ev == "delta")
+    assert delta_text == "At 90 °C, fx = 0.193."
+    reasoning_text = "".join(d["text"] for ev, d in frames if ev == "reasoning_delta")
+    assert "Let me compute that first." in reasoning_text

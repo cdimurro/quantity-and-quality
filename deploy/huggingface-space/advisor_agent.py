@@ -161,6 +161,7 @@ async def stream_advisor_turn(
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
         for step in range(MAX_TOOL_STEPS + 1):
             is_final_forced = step == MAX_TOOL_STEPS
+            defer_content = bool(not is_final_forced and tools_schema)
             body: dict[str, Any] = {
                 "model": active_model,
                 "messages": conversation,
@@ -168,7 +169,7 @@ async def stream_advisor_turn(
                 "temperature": 0.25,
                 "max_tokens": 4096,
             }
-            if not is_final_forced and tools_schema:
+            if defer_content:
                 body["tools"] = tools_schema
                 body["tool_choice"] = "auto"
             if reasoning_effort in {"low", "medium", "high"}:
@@ -246,7 +247,8 @@ async def stream_advisor_turn(
                                 content_chunk = delta.get("content")
                                 if content_chunk:
                                     step_content += content_chunk
-                                    yield _sse("delta", {"text": content_chunk})
+                                    if not defer_content:
+                                        yield _sse("delta", {"text": content_chunk})
 
                                 for tc in delta.get("tool_calls") or []:
                                     idx = int(tc.get("index", 0))
@@ -282,10 +284,15 @@ async def stream_advisor_turn(
 
             ordered_calls = [step_tool_calls[k] for k in sorted(step_tool_calls)]
             if not ordered_calls:
+                if defer_content and step_content:
+                    yield _sse("delta", {"text": step_content})
                 break
 
             if step_content.strip():
-                yield _sse("clear_interim", {"text": step_content})
+                if defer_content:
+                    yield _sse("reasoning_delta", {"text": "\n" + step_content.strip()})
+                else:
+                    yield _sse("clear_interim", {"text": step_content})
 
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
