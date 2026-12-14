@@ -1,5 +1,10 @@
 """Production wrapper for the public Exergy Factor API & Energy Advisor deployment."""
 
+import os
+
+# quantity-and-quality >=0.14 uses a stdio-only MCP server without streamable_http_app.
+os.environ["QQ_MCP_HTTP_ENABLED"] = "0"
+
 from quantity_quality.api_server import app
 
 from advisor_router import router as advisor_router

@@ -9,7 +9,7 @@ ENV HOME=/home/user \
     PYTHONUNBUFFERED=1 \
     QQ_API_CORS_ORIGINS=https://exergyfactor.com,https://www.exergyfactor.com \
     QQ_API_REQUIRE_KEY=0 \
-    QQ_MCP_HTTP_ENABLED=1 \
+    QQ_MCP_HTTP_ENABLED=0 \
     EXERGY_LEDGER_DB=/home/user/app/data/exergy_ledger.sqlite \
     ADVISOR_MODEL=meta/muse-ember-1.1:free
 
