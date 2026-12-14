@@ -174,7 +174,8 @@ async def stream_advisor_turn(
                 body["tools"] = tools_schema
                 body["tool_choice"] = "auto"
             if reasoning_effort in {"low", "medium", "high"}:
-                body["reasoning"] = {"effort": reasoning_effort}
+                body["reasoning"] = {"effort": reasoning_effort, "exclude": False}
+                body["include_reasoning"] = True
 
             models_to_try = [active_model] + [m for m in FALLBACK_MODELS if m != active_model]
             step_content = ""
@@ -231,6 +232,16 @@ async def stream_advisor_turn(
                                 reasoning_chunk = delta.get("reasoning") or delta.get(
                                     "reasoning_content"
                                 )
+                                if not reasoning_chunk and isinstance(
+                                    delta.get("reasoning_details"), list
+                                ):
+                                    parts = []
+                                    for item in delta["reasoning_details"]:
+                                        if isinstance(item, dict):
+                                            txt = item.get("text") or item.get("summary")
+                                            if isinstance(txt, str) and txt:
+                                                parts.append(txt)
+                                    reasoning_chunk = "".join(parts)
                                 if reasoning_chunk:
                                     yield _sse("reasoning_delta", {"text": reasoning_chunk})
 
