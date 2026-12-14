@@ -59,6 +59,9 @@ _LAYER_META = {
     "ledger": ("Ledger DB", "Exergy Ledger"),
     "imperative": ("Imperative", "The Exergy Imperative"),
     "infophys": ("Info Physics", "Information Physics"),
+    "economics": ("Economics", "Energy Economics Engine"),
+    "environment": ("Environment", "Environmental & GHG Engine"),
+    "policy": ("Policy", "Energy Policy & Compliance Engine"),
     "standard": ("Standard", "Web, SQL & Python"),
 }
 
@@ -137,6 +140,24 @@ def _summarize_result(name: str, result: Any) -> str:
             return f"Returned {result['count']} item(s)"
         if "row_count" in result:
             return f"Returned {result['row_count']} SQL row(s)"
+        if "levelized_cost_usd_per_mwh" in result:
+            return f"{result.get('metric', 'LCOE')}: ${result['levelized_cost_usd_per_mwh']}/MWh (${result['levelized_cost_usd_per_kwh']}/kWh)"
+        if "lowest_total_cost_option" in result:
+            return f"Lowest total cost: {result['lowest_total_cost_option']}"
+        if "total_tco2e" in result:
+            return (
+                f"{result['total_tco2e']} tCO₂e ({result['intensity_kg_co2e_per_mwh']} kg CO₂e/MWh)"
+            )
+        if "net_lifetime_avoided_tco2e" in result:
+            return f"Net avoided: {result['net_lifetime_avoided_tco2e']} tCO₂e (payback {result['carbon_payback_years']} yr)"
+        if "total_cbam_levy_eur" in result:
+            return f"CBAM levy: €{result['total_cbam_levy_eur']:,.0f} (€{result['cbam_levy_eur_per_tonne']}/t)"
+        if "annual_compliance_cost_usd" in result:
+            return f"Annual compliance cost: ${result['annual_compliance_cost_usd']:,.0f}/yr"
+        if "tax_credit_usd" in result:
+            return f"Tax credit: ${result['tax_credit_usd']:,.0f} ({result['credit_rate_pct']}%)"
+        if "annual_credit_usd" in result:
+            return f"Annual credit: ${result['annual_credit_usd']:,.0f}/yr"
         if "fx" in result and result["fx"] is not None:
             return f"fx = {round(float(result['fx']), 4)}"
         if "exergy_destroyed_mwh" in result:
@@ -167,6 +188,7 @@ class AdvisorToolRegistry:
         self._direct_tools: dict[str, dict[str, Any]] = {}
         self.layer_status: dict[str, dict[str, Any]] = {}
         self._init_mcp_layers()
+        self._init_domain_engines()
         self._init_standard_tools()
 
     def _register_mcp_server(
@@ -334,6 +356,344 @@ class AdvisorToolRegistry:
             "description": description,
             "parameters": parameters,
             "handler": handler,
+        }
+
+    def _init_domain_engines(self) -> None:
+        from advisor_economics_engine import econ_compare_options, econ_levelized_cost
+        from advisor_environmental_engine import env_emissions_footprint, env_lifecycle_abate
+        from advisor_policy_engine import policy_incentive_calculator, policy_lookup_framework
+
+        def reg(
+            layer: str,
+            name: str,
+            desc: str,
+            params: dict[str, Any],
+            fn: Callable[[dict[str, Any]], Any],
+        ) -> None:
+            self._direct_tools[name] = {
+                "name": name,
+                "raw_name": name,
+                "layer": layer,
+                "layer_badge": _LAYER_META[layer][0],
+                "layer_label": _LAYER_META[layer][1],
+                "description": desc,
+                "parameters": params,
+                "handler": fn,
+            }
+
+        reg(
+            "economics",
+            "econ_levelized_cost",
+            "Calculate exact LCOE ($/MWh, $/kWh), LCOH ($/MWh, $/MMBtu, $/therm), LCOS (battery storage), and optional LCOEx ($/MWh_ex) with CRF, degradation, ITC, 10-yr PTC, O&M, fuel efficiency/COP, and carbon price.",
+            {
+                "type": "object",
+                "properties": {
+                    "mode": {
+                        "type": "string",
+                        "description": "lcoe, lcoh, or lcos (default lcoe).",
+                    },
+                    "capex_usd_per_kw": {
+                        "type": "number",
+                        "description": "Installed capital cost in $/kW.",
+                    },
+                    "capex_usd_per_kwh": {
+                        "type": "number",
+                        "description": "Optional storage capex in $/kWh (for lcos).",
+                    },
+                    "fixed_om_usd_per_kw_yr": {
+                        "type": "number",
+                        "description": "Fixed O&M in $/kW-yr.",
+                    },
+                    "variable_om_usd_per_mwh": {
+                        "type": "number",
+                        "description": "Variable O&M in $/MWh.",
+                    },
+                    "capacity_factor": {
+                        "type": "number",
+                        "description": "Capacity factor in (0, 1], e.g. 0.25 for solar.",
+                    },
+                    "lifetime_years": {
+                        "type": "integer",
+                        "description": "Economic project life in years (e.g. 25).",
+                    },
+                    "discount_rate": {
+                        "type": "number",
+                        "description": "Real WACC / discount rate decimal (e.g. 0.07).",
+                    },
+                    "degradation_rate": {
+                        "type": "number",
+                        "description": "Annual output degradation decimal (e.g. 0.005).",
+                    },
+                    "itc_pct": {
+                        "type": "number",
+                        "description": "Investment Tax Credit percentage (0-50, e.g. 30).",
+                    },
+                    "ptc_usd_per_mwh": {
+                        "type": "number",
+                        "description": "Production Tax Credit in $/MWh (e.g. 30).",
+                    },
+                    "ptc_years": {
+                        "type": "integer",
+                        "description": "PTC duration in years (default 10).",
+                    },
+                    "fuel_price": {
+                        "type": "number",
+                        "description": "Fuel or electricity input price.",
+                    },
+                    "fuel_price_unit": {
+                        "type": "string",
+                        "description": "kWh, MWh, MMBtu, therm, GJ, kg_h2_lhv, gal_diesel, etc.",
+                    },
+                    "efficiency_or_cop": {
+                        "type": "number",
+                        "description": "Conversion efficiency (e.g. 0.85) or heat pump COP (e.g. 3.2).",
+                    },
+                    "fuel_type": {
+                        "type": "string",
+                        "description": "natural_gas, coal, diesel, propane, electricity, hydrogen_green, etc.",
+                    },
+                    "carbon_price_usd_per_tco2": {
+                        "type": "number",
+                        "description": "Optional carbon price in $/tCO2.",
+                    },
+                    "duration_hours": {
+                        "type": "number",
+                        "description": "Storage duration in hours (for lcos, e.g. 4).",
+                    },
+                    "cycles_per_year": {
+                        "type": "number",
+                        "description": "Storage full cycles/yr (for lcos, default 300).",
+                    },
+                    "round_trip_efficiency": {
+                        "type": "number",
+                        "description": "Storage RTE in (0, 1] (default 0.85).",
+                    },
+                    "charging_price": {
+                        "type": "number",
+                        "description": "Charging electricity price (for lcos).",
+                    },
+                    "charging_price_unit": {
+                        "type": "string",
+                        "description": "Charging price unit (kWh or MWh).",
+                    },
+                    "fx": {
+                        "type": "number",
+                        "description": "Optional Exergy Factor to also compute LCOEx ($/MWh_ex).",
+                    },
+                    "source_c": {
+                        "type": "number",
+                        "description": "Optional thermal delivery temperature in °C for LCOEx.",
+                    },
+                },
+            },
+            econ_levelized_cost,
+        )
+        reg(
+            "economics",
+            "econ_compare_options",
+            "Compare 2-6 energy options on delivered cost ($/MWh, $/kWh, $/MMBtu), utility demand charges ($/kW-month), carbon cost, NPV, IRR, simple/discounted payback, breakeven price ratio, and Marginal Abatement Cost ($/tCO2e). First option is baseline.",
+            {
+                "type": "object",
+                "properties": {
+                    "annual_delivered_mwh": {
+                        "type": "number",
+                        "description": "Annual useful energy delivered in MWh/yr.",
+                    },
+                    "discount_rate": {
+                        "type": "number",
+                        "description": "Discount rate / WACC decimal (default 0.07).",
+                    },
+                    "lifetime_years": {
+                        "type": "integer",
+                        "description": "Analysis horizon in years (default 15).",
+                    },
+                    "carbon_price_usd_per_tco2": {
+                        "type": "number",
+                        "description": "Optional carbon price in $/tCO2.",
+                    },
+                    "options": {
+                        "type": "array",
+                        "description": "List of options: [{name, energy_price, energy_price_unit, efficiency_or_cop, capex_usd?, itc_pct?, fixed_om_usd_per_yr?, peak_demand_kw?, demand_charge_usd_per_kw_month?, fuel_type?, emission_tco2_per_mwh_input?}].",
+                        "items": {"type": "object"},
+                    },
+                },
+                "required": ["annual_delivered_mwh", "options"],
+            },
+            econ_compare_options,
+        )
+        reg(
+            "environment",
+            "env_emissions_footprint",
+            "Calculate Scope 1 direct combustion (EPA 2024 / IPCC AR6 GWP100 & GWP20), Scope 2 grid electricity (US eGRID subregions & global grids), Scope 3 upstream methane leakage, criteria pollutants (NOx/SO2/PM2.5), water, and Social Cost of Carbon.",
+            {
+                "type": "object",
+                "properties": {
+                    "energy_quantity": {"type": "number", "description": "Energy quantity."},
+                    "energy_unit": {
+                        "type": "string",
+                        "description": "MWh, kWh, GWh, MMBtu, therm, GJ, kg_h2_hhv, gal_diesel, etc.",
+                    },
+                    "carrier": {
+                        "type": "string",
+                        "description": "electricity, natural_gas, coal, diesel, fuel_oil, gasoline, propane, biomass, hydrogen_grey, hydrogen_blue, hydrogen_green.",
+                    },
+                    "grid_region": {
+                        "type": "string",
+                        "description": "For electricity: US_AVG, CAMX, ERCT, NYCW, NYUP, NEWE, RFCE, RFCW, SRSO, SRMW, NWPP, AZNM, FRCC, EU_AVG, UK, FR, DE, SE, CA, JP, AU, CN, IN, GLOBAL_AVG.",
+                    },
+                    "custom_grid_kg_co2e_per_mwh": {
+                        "type": "number",
+                        "description": "Optional custom grid factor in kg CO2e/MWh.",
+                    },
+                    "gwp_horizon": {"type": "string", "description": "gwp100 (default) or gwp20."},
+                    "include_upstream_methane": {
+                        "type": "boolean",
+                        "description": "Include default upstream CH4 leakage for natural gas.",
+                    },
+                    "methane_leakage_pct": {
+                        "type": "number",
+                        "description": "Explicit upstream methane leakage % (e.g. 2.5).",
+                    },
+                    "social_cost_of_carbon_usd_per_tco2": {
+                        "type": "number",
+                        "description": "SCC rate in $/tCO2 (default 190).",
+                    },
+                    "fx": {
+                        "type": "number",
+                        "description": "Optional Exergy Factor for exergy-normalized intensity (kg CO2e/MWh_ex).",
+                    },
+                },
+                "required": ["energy_quantity", "carrier"],
+            },
+            env_emissions_footprint,
+        )
+        reg(
+            "environment",
+            "env_lifecycle_abate",
+            "Compare baseline vs clean technology on lifecycle GHG abatement, embodied manufacturing carbon, carbon payback time (years), Marginal Abatement Cost ($/tCO2e), water consumption, and land footprint.",
+            {
+                "type": "object",
+                "properties": {
+                    "baseline_annual_tco2e": {
+                        "type": "number",
+                        "description": "Baseline annual emissions in tCO2e/yr.",
+                    },
+                    "alternative_annual_tco2e": {
+                        "type": "number",
+                        "description": "Clean option annual emissions in tCO2e/yr.",
+                    },
+                    "lifetime_years": {
+                        "type": "integer",
+                        "description": "System lifetime in years (default 15).",
+                    },
+                    "embodied_tco2e": {
+                        "type": "number",
+                        "description": "Explicit embodied carbon in tCO2e (optional if technology + capacity given).",
+                    },
+                    "technology": {
+                        "type": "string",
+                        "description": "solar_pv, onshore_wind, offshore_wind, nuclear, bess_lfp, heat_pump, gas_ccgt.",
+                    },
+                    "capacity_kw": {
+                        "type": "number",
+                        "description": "Installed power capacity in kW.",
+                    },
+                    "capacity_kwh": {
+                        "type": "number",
+                        "description": "Installed storage capacity in kWh (for bess_lfp).",
+                    },
+                    "annual_mwh": {
+                        "type": "number",
+                        "description": "Annual energy output in MWh/yr (for water/land screening).",
+                    },
+                    "incremental_lifetime_cost_usd": {
+                        "type": "number",
+                        "description": "Optional net incremental lifetime cost ($) for MAC.",
+                    },
+                },
+                "required": ["baseline_annual_tco2e", "alternative_annual_tco2e"],
+            },
+            env_lifecycle_abate,
+        )
+        reg(
+            "policy",
+            "policy_incentive_calculator",
+            "Calculate US tax credits (48E ITC, 45Y PTC, 45V Clean Hydrogen 4-tier PTC, 45Q CCS), EU CBAM border levies (2026-2034 phase-in for steel/cement/aluminum/fertilizer/H2), and carbon compliance exposure (EU ETS, UK ETS, RGGI, CA Cap-and-Trade, NYC LL97 $268/t, Boston BERDO $234/t).",
+            {
+                "type": "object",
+                "properties": {
+                    "program": {
+                        "type": "string",
+                        "description": "us_48e_itc, us_45y_ptc, us_45v_hydrogen, us_45q_ccs, eu_cbam, nyc_ll97, boston_berdo, eu_ets, uk_ets, ca_cap_and_trade, rggi, carbon_compliance.",
+                    },
+                    "capex_usd": {"type": "number"},
+                    "annual_mwh": {"type": "number"},
+                    "prevailing_wage": {"type": "boolean"},
+                    "domestic_content": {"type": "boolean"},
+                    "energy_community": {"type": "boolean"},
+                    "ptc_rate_usd_per_mwh": {"type": "number"},
+                    "credit_years": {"type": "integer"},
+                    "annual_kg_h2": {"type": "number"},
+                    "lifecycle_kg_co2e_per_kg_h2": {"type": "number"},
+                    "annual_tco2_captured": {"type": "number"},
+                    "pathway": {
+                        "type": "string",
+                        "description": "For 45Q: point_source_storage, point_source_utilization, dac_storage, dac_utilization.",
+                    },
+                    "import_tonnes": {
+                        "type": "number",
+                        "description": "For eu_cbam: imported product tonnes.",
+                    },
+                    "product": {
+                        "type": "string",
+                        "description": "For eu_cbam: steel_bf_bof, steel_eaf, cement_clinker, aluminum_primary, fertilizer_ammonia, hydrogen.",
+                    },
+                    "year": {
+                        "type": "integer",
+                        "description": "For eu_cbam: compliance year (2026-2034+).",
+                    },
+                    "embedded_tco2e_per_tonne": {"type": "number"},
+                    "eu_free_alloc_benchmark_tco2e_per_tonne": {"type": "number"},
+                    "eu_ets_eur_per_tco2": {"type": "number"},
+                    "origin_carbon_price_eur_per_tco2": {"type": "number"},
+                    "eur_to_usd": {"type": "number"},
+                    "annual_emissions_tco2e": {"type": "number"},
+                    "emissions_limit_or_free_alloc_tco2e": {"type": "number"},
+                    "carbon_price_or_penalty_usd_per_tco2e": {"type": "number"},
+                },
+                "required": ["program"],
+            },
+            policy_incentive_calculator,
+        )
+        reg(
+            "policy",
+            "policy_lookup_framework",
+            "Look up authoritative statutory energy & climate policy frameworks, thresholds, and official government URLs for us_federal, us_state, eu, uk, canada, or all.",
+            {
+                "type": "object",
+                "properties": {
+                    "jurisdiction": {
+                        "type": "string",
+                        "description": "us_federal, us_state, eu, uk, canada, or all.",
+                    },
+                },
+            },
+            policy_lookup_framework,
+        )
+        self.layer_status["economics"] = {
+            "available": True,
+            "label": "Energy Economics Engine",
+            "tool_count": 2,
+        }
+        self.layer_status["environment"] = {
+            "available": True,
+            "label": "Environmental & GHG Engine",
+            "tool_count": 2,
+        }
+        self.layer_status["policy"] = {
+            "available": True,
+            "label": "Energy Policy & Compliance Engine",
+            "tool_count": 2,
         }
 
     def _init_standard_tools(self) -> None:

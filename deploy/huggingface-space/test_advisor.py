@@ -142,3 +142,152 @@ def test_fastapi_routes_and_status():
     assert body["ok"] is True
     assert body["file_uploads_supported"] is True
     assert body["file_downloads_supported"] is True
+
+
+def test_upgraded_economics_environmental_and_policy_engines():
+    reg = AdvisorToolRegistry()
+    catalog = reg.public_catalog()
+    for layer in ("economics", "environment", "policy"):
+        assert catalog["layers"][layer]["available"] is True
+
+    # 1. Economics: Solar LCOE with 30% ITC vs no ITC, and Storage LCOS
+    solar_no_itc = reg.execute(
+        "econ_levelized_cost",
+        {
+            "mode": "lcoe",
+            "capex_usd_per_kw": 1100,
+            "fixed_om_usd_per_kw_yr": 15,
+            "capacity_factor": 0.25,
+            "lifetime_years": 25,
+            "discount_rate": 0.07,
+            "degradation_rate": 0.005,
+        },
+    )
+    solar_with_itc = reg.execute(
+        "econ_levelized_cost",
+        {
+            "mode": "lcoe",
+            "capex_usd_per_kw": 1100,
+            "fixed_om_usd_per_kw_yr": 15,
+            "capacity_factor": 0.25,
+            "lifetime_years": 25,
+            "discount_rate": 0.07,
+            "degradation_rate": 0.005,
+            "itc_pct": 30,
+        },
+    )
+    assert solar_no_itc["ok"] is True and solar_with_itc["ok"] is True
+    assert (
+        solar_with_itc["result"]["levelized_cost_usd_per_mwh"]
+        < solar_no_itc["result"]["levelized_cost_usd_per_mwh"]
+    )
+    assert 35.0 < solar_with_itc["result"]["levelized_cost_usd_per_mwh"] < 55.0
+
+    # Compare industrial boiler vs heat pump with demand charges
+    cmp = reg.execute(
+        "econ_compare_options",
+        {
+            "annual_delivered_mwh": 10_000,
+            "discount_rate": 0.08,
+            "lifetime_years": 15,
+            "carbon_price_usd_per_tco2": 50,
+            "options": [
+                {
+                    "name": "Gas Boiler",
+                    "energy_price": 6.0,
+                    "energy_price_unit": "MMBtu",
+                    "efficiency_or_cop": 0.82,
+                    "capex_usd": 300_000,
+                    "fuel_type": "natural_gas",
+                },
+                {
+                    "name": "Industrial Heat Pump",
+                    "energy_price": 0.09,
+                    "energy_price_unit": "kWh",
+                    "efficiency_or_cop": 3.2,
+                    "capex_usd": 1_500_000,
+                    "peak_demand_kw": 400,
+                    "demand_charge_usd_per_kw_month": 15,
+                    "emission_tco2_per_mwh_input": 0.225,
+                },
+            ],
+        },
+    )
+    assert cmp["ok"] is True
+    hp_vs_base = cmp["result"]["options"][1]["vs_baseline"]
+    assert hp_vs_base["annual_avoided_tco2e"] > 1000
+    assert hp_vs_base["breakeven_price_ratio_vs_baseline"] == round(3.2 / 0.82, 3)
+
+    # 2. Environmental: Scope 1 + Scope 3 methane leakage GWP20 > GWP100, plus lifecycle carbon payback
+    ng_gwp100 = reg.execute(
+        "env_emissions_footprint",
+        {
+            "energy_quantity": 1000,
+            "energy_unit": "MWh",
+            "carrier": "natural_gas",
+            "gwp_horizon": "gwp100",
+            "methane_leakage_pct": 2.5,
+        },
+    )
+    ng_gwp20 = reg.execute(
+        "env_emissions_footprint",
+        {
+            "energy_quantity": 1000,
+            "energy_unit": "MWh",
+            "carrier": "natural_gas",
+            "gwp_horizon": "gwp20",
+            "methane_leakage_pct": 2.5,
+        },
+    )
+    assert ng_gwp100["ok"] is True and ng_gwp20["ok"] is True
+    assert ng_gwp20["result"]["total_tco2e"] > ng_gwp100["result"]["total_tco2e"] + 50.0
+
+    lca = reg.execute(
+        "env_lifecycle_abate",
+        {
+            "baseline_annual_tco2e": 1500,
+            "alternative_annual_tco2e": 200,
+            "lifetime_years": 25,
+            "technology": "solar_pv",
+            "capacity_kw": 2000,
+            "annual_mwh": 4380,
+        },
+    )
+    assert lca["ok"] is True
+    assert 0.5 < lca["result"]["carbon_payback_years"] < 2.0
+
+    # 3. Policy: EU CBAM steel border levy, US 45V H2 tier, NYC LL97 penalty
+    cbam = reg.execute(
+        "policy_incentive_calculator",
+        {
+            "program": "eu_cbam",
+            "product": "steel_bf_bof",
+            "import_tonnes": 10_000,
+            "year": 2034,
+            "embedded_tco2e_per_tonne": 2.1,
+            "eu_ets_eur_per_tco2": 80.0,
+            "origin_carbon_price_eur_per_tco2": 10.0,
+        },
+    )
+    assert cbam["ok"] is True
+    assert abs(cbam["result"]["total_cbam_levy_eur"] - 1_470_000.0) < 1.0
+
+    h2 = reg.execute(
+        "policy_incentive_calculator",
+        {
+            "program": "us_45v_hydrogen",
+            "annual_kg_h2": 5_000_000,
+            "lifecycle_kg_co2e_per_kg_h2": 0.35,
+        },
+    )
+    assert h2["ok"] is True and h2["result"]["credit_usd_per_kg_h2"] == 3.0
+
+    ll97 = reg.execute(
+        "policy_incentive_calculator",
+        {
+            "program": "nyc_ll97",
+            "annual_emissions_tco2e": 1800,
+            "emissions_limit_or_free_alloc_tco2e": 1200,
+        },
+    )
+    assert ll97["ok"] is True and ll97["result"]["annual_compliance_cost_usd"] == 600 * 268.0

@@ -29,7 +29,7 @@ RUN python -m pip install --no-cache-dir --upgrade pip \
       "fpdf2>=2.8.0" \
     && python -c "from exergy_ledger.db_cache import download_published_db; download_published_db(dest='/home/user/app/data/exergy_ledger.sqlite')"
 
-COPY --chown=user app.py advisor_standard_tools.py advisor_file_tools.py advisor_tools.py advisor_agent.py advisor_router.py /home/user/app/
+COPY --chown=user app.py advisor_standard_tools.py advisor_file_tools.py advisor_economics_engine.py advisor_environmental_engine.py advisor_policy_engine.py advisor_tools.py advisor_agent.py advisor_router.py /home/user/app/
 
 EXPOSE 7860 10000
 
