@@ -144,7 +144,11 @@ def _summarize_result(name: str, result: Any) -> str:
         if "exergy_destroyed" in result and result["exergy_destroyed"] is not None:
             return f"Exergy destroyed: {round(float(result['exergy_destroyed']), 3)} {result.get('unit', 'MWh')}_ex"
         if "ranked_candidates" in result and isinstance(result["ranked_candidates"], list):
-            top = result["ranked_candidates"][0].get("name", "") if result["ranked_candidates"] else ""
+            top = (
+                result["ranked_candidates"][0].get("name", "")
+                if result["ranked_candidates"]
+                else ""
+            )
             return f"Ranked {len(result['ranked_candidates'])} options (top: {top})"
         if "results" in result and isinstance(result["results"], list):
             return f"Found {len(result['results'])} web result(s)"
@@ -166,7 +170,11 @@ class AdvisorToolRegistry:
         self._init_standard_tools()
 
     def _register_mcp_server(
-        self, prefix: str, label: str, tools_list: list[dict[str, Any]], invoker: Callable[[str, dict[str, Any]], Any]
+        self,
+        prefix: str,
+        label: str,
+        tools_list: list[dict[str, Any]],
+        invoker: Callable[[str, dict[str, Any]], Any],
     ) -> None:
         allow = _DIRECT_TOOL_ALLOWLIST.get(prefix, set())
         count = 0
@@ -205,51 +213,90 @@ class AdvisorToolRegistry:
             from quantity_quality.mcp_server import create_mcp_server as qq_srv
 
             srv = qq_srv()
-            tools_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})["result"]["tools"]
+            tools_list = srv.handle_message(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+            )["result"]["tools"]
             self._register_mcp_server(
                 "qq",
                 "Quantity & Quality (Physics Kernel)",
                 tools_list,
                 lambda n, a, _s=srv: _extract_mcp_result(
-                    _s.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": n, "arguments": a}})
+                    _s.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "method": "tools/call",
+                            "params": {"name": n, "arguments": a},
+                        }
+                    )
                 ),
             )
         except Exception as exc:
-            self.layer_status["qq"] = {"available": False, "label": "Quantity & Quality", "error": str(exc)}
+            self.layer_status["qq"] = {
+                "available": False,
+                "label": "Quantity & Quality",
+                "error": str(exc),
+            }
 
         # Layer 3: exergy-ledger
         try:
             from exergy_ledger.mcp_server import create_mcp_server as el_srv
 
             srv = el_srv(self.ledger_db_path)
-            tools_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})["result"]["tools"]
+            tools_list = srv.handle_message(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+            )["result"]["tools"]
             self._register_mcp_server(
                 "ledger",
                 "Exergy Ledger (Physical-State DB)",
                 tools_list,
                 lambda n, a, _s=srv: _extract_mcp_result(
-                    _s.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": n, "arguments": a}})
+                    _s.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "method": "tools/call",
+                            "params": {"name": n, "arguments": a},
+                        }
+                    )
                 ),
             )
         except Exception as exc:
-            self.layer_status["ledger"] = {"available": False, "label": "Exergy Ledger", "error": str(exc)}
+            self.layer_status["ledger"] = {
+                "available": False,
+                "label": "Exergy Ledger",
+                "error": str(exc),
+            }
 
         # Layer 4: the-exergy-imperative
         try:
             from exergy_imperative.mcp_server import create_mcp_server as ei_srv
 
             srv = ei_srv()
-            tools_list = srv.handle_message({"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}})["result"]["tools"]
+            tools_list = srv.handle_message(
+                {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
+            )["result"]["tools"]
             self._register_mcp_server(
                 "imperative",
                 "The Exergy Imperative (Engineering & Economics)",
                 tools_list,
                 lambda n, a, _s=srv: _extract_mcp_result(
-                    _s.handle_message({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": n, "arguments": a}})
+                    _s.handle_message(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 2,
+                            "method": "tools/call",
+                            "params": {"name": n, "arguments": a},
+                        }
+                    )
                 ),
             )
         except Exception as exc:
-            self.layer_status["imperative"] = {"available": False, "label": "The Exergy Imperative", "error": str(exc)}
+            self.layer_status["imperative"] = {
+                "available": False,
+                "label": "The Exergy Imperative",
+                "error": str(exc),
+            }
 
         # Layer 5: information-physics
         try:
@@ -265,10 +312,18 @@ class AdvisorToolRegistry:
                 ),
             )
         except Exception as exc:
-            self.layer_status["infophys"] = {"available": False, "label": "Information Physics", "error": str(exc)}
+            self.layer_status["infophys"] = {
+                "available": False,
+                "label": "Information Physics",
+                "error": str(exc),
+            }
 
     def _register_direct(
-        self, name: str, description: str, parameters: dict[str, Any], handler: Callable[[dict[str, Any]], Any]
+        self,
+        name: str,
+        description: str,
+        parameters: dict[str, Any],
+        handler: Callable[[dict[str, Any]], Any],
     ) -> None:
         self._direct_tools[name] = {
             "name": name,
@@ -289,7 +344,10 @@ class AdvisorToolRegistry:
                 "type": "object",
                 "properties": {
                     "query": {"type": "string", "description": "Search query string."},
-                    "max_results": {"type": "integer", "description": "Max results (1-10, default 6)."},
+                    "max_results": {
+                        "type": "integer",
+                        "description": "Max results (1-10, default 6).",
+                    },
                 },
                 "required": ["query"],
             },
@@ -302,7 +360,10 @@ class AdvisorToolRegistry:
                 "type": "object",
                 "properties": {
                     "url": {"type": "string", "description": "Public http:// or https:// URL."},
-                    "max_chars": {"type": "integer", "description": "Max text characters (default 8000)."},
+                    "max_chars": {
+                        "type": "integer",
+                        "description": "Max text characters (default 8000).",
+                    },
                 },
                 "required": ["url"],
             },
@@ -314,7 +375,10 @@ class AdvisorToolRegistry:
             {
                 "type": "object",
                 "properties": {
-                    "code": {"type": "string", "description": "Python code to run. Print outputs or end with an expression."},
+                    "code": {
+                        "type": "string",
+                        "description": "Python code to run. Print outputs or end with an expression.",
+                    },
                 },
                 "required": ["code"],
             },
@@ -326,8 +390,14 @@ class AdvisorToolRegistry:
             {
                 "type": "object",
                 "properties": {
-                    "sql": {"type": "string", "description": "Single read-only SELECT or WITH SQL query."},
-                    "limit": {"type": "integer", "description": "Maximum rows to return (1-200, default 50)."},
+                    "sql": {
+                        "type": "string",
+                        "description": "Single read-only SELECT or WITH SQL query.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "description": "Maximum rows to return (1-200, default 50).",
+                    },
                 },
                 "required": ["sql"],
             },
@@ -339,7 +409,10 @@ class AdvisorToolRegistry:
             {
                 "type": "object",
                 "properties": {
-                    "layer": {"type": "string", "description": "Optional filter: qq, ledger, imperative, or infophys."},
+                    "layer": {
+                        "type": "string",
+                        "description": "Optional filter: qq, ledger, imperative, or infophys.",
+                    },
                 },
             },
             lambda a: self.list_all_mcp_tools(a.get("layer")),
@@ -350,8 +423,14 @@ class AdvisorToolRegistry:
             {
                 "type": "object",
                 "properties": {
-                    "tool_name": {"type": "string", "description": "Exact namespaced tool name from exergy_lab_list_tools."},
-                    "arguments": {"type": "object", "description": "JSON arguments object for that tool."},
+                    "tool_name": {
+                        "type": "string",
+                        "description": "Exact namespaced tool name from exergy_lab_list_tools.",
+                    },
+                    "arguments": {
+                        "type": "object",
+                        "description": "JSON arguments object for that tool.",
+                    },
                 },
                 "required": ["tool_name"],
             },

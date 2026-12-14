@@ -19,9 +19,7 @@ from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
 import httpx
 
-_USER_AGENT = (
-    "ExergyFactorEnergyAdvisor/1.0 (+https://exergyfactor.com/advisor.html)"
-)
+_USER_AGENT = "ExergyFactorEnergyAdvisor/1.0 (+https://exergyfactor.com/advisor.html)"
 _BLOCKED_AST_IMPORTS = {
     "os",
     "sys",
@@ -356,7 +354,17 @@ def query_ledger_sql(sql: str, db_path: Path, limit: int = 50) -> dict[str, Any]
     upper = cleaned.upper()
     if not (upper.startswith("SELECT ") or upper.startswith("WITH ")):
         return {"ok": False, "error": "Only read-only SELECT / WITH queries are permitted."}
-    forbidden = ("INSERT ", "UPDATE ", "DELETE ", "DROP ", "ALTER ", "ATTACH ", "PRAGMA ", "VACUUM", "REPLACE ")
+    forbidden = (
+        "INSERT ",
+        "UPDATE ",
+        "DELETE ",
+        "DROP ",
+        "ALTER ",
+        "ATTACH ",
+        "PRAGMA ",
+        "VACUUM",
+        "REPLACE ",
+    )
     if any(tok in upper for tok in forbidden):
         return {"ok": False, "error": "Write or pragma SQL statements are not permitted."}
 

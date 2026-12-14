@@ -64,7 +64,9 @@ def test_tool_registry_all_four_exergy_lab_layers():
     assert opt["ok"] is True
 
     # Layer 5: information-physics
-    examples = reg.execute("exergy_lab_invoke", {"tool_name": "infophys_list_worked_examples", "arguments": {}})
+    examples = reg.execute(
+        "exergy_lab_invoke", {"tool_name": "infophys_list_worked_examples", "arguments": {}}
+    )
     assert examples["ok"] is True
 
 

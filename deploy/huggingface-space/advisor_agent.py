@@ -127,14 +127,22 @@ async def stream_advisor_turn(
                 step_tool_calls = {}
                 retryable = False
                 try:
-                    async with client.stream("POST", OPENROUTER_CHAT_URL, headers=headers, json=body) as resp:
+                    async with client.stream(
+                        "POST", OPENROUTER_CHAT_URL, headers=headers, json=body
+                    ) as resp:
                         if resp.status_code in {429, 502, 503, 504}:
                             err_body = (await resp.aread()).decode("utf-8", errors="replace")[:300]
                             step_error = f"OpenRouter {resp.status_code}: {err_body}"
                             retryable = True
                         elif resp.status_code >= 400:
                             err_body = (await resp.aread()).decode("utf-8", errors="replace")[:400]
-                            yield _sse("error", {"code": f"upstream_{resp.status_code}", "message": f"Model request failed ({resp.status_code}): {err_body}"})
+                            yield _sse(
+                                "error",
+                                {
+                                    "code": f"upstream_{resp.status_code}",
+                                    "message": f"Model request failed ({resp.status_code}): {err_body}",
+                                },
+                            )
                             return
                         else:
                             model_used = candidate_model
@@ -160,7 +168,9 @@ async def stream_advisor_turn(
                                     last_finish = choice["finish_reason"]
                                 delta = choice.get("delta") or {}
 
-                                reasoning_chunk = delta.get("reasoning") or delta.get("reasoning_content")
+                                reasoning_chunk = delta.get("reasoning") or delta.get(
+                                    "reasoning_content"
+                                )
                                 if reasoning_chunk:
                                     yield _sse("reasoning_delta", {"text": reasoning_chunk})
 
@@ -220,7 +230,9 @@ async def stream_advisor_turn(
                 tool_name = tc["function"]["name"]
                 tool_id = tc["id"]
                 args = _parse_tool_args(tc["function"]["arguments"])
-                meta_entry = registry._direct_tools.get(tool_name) or registry._all_mcp.get(tool_name)
+                meta_entry = registry._direct_tools.get(tool_name) or registry._all_mcp.get(
+                    tool_name
+                )
                 layer_badge = meta_entry["layer_badge"] if meta_entry else "Tool"
                 layer = meta_entry["layer"] if meta_entry else "standard"
 
