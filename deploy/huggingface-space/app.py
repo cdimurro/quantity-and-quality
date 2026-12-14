@@ -1,6 +1,8 @@
-"""Production wrapper for the public Exergy Factor API deployment."""
+"""Production wrapper for the public Exergy Factor API & Energy Advisor deployment."""
 
 from quantity_quality.api_server import app
+
+from advisor_router import router as advisor_router
 
 _DISABLED_PUBLIC_BETA_PATHS = {
     "/health",
@@ -33,6 +35,8 @@ app.router.routes = [
     if getattr(route, "path", None) not in _DISABLED_PUBLIC_BETA_PATHS
 ]
 
+app.include_router(advisor_router)
+
 
 @app.get("/", include_in_schema=False)
 def service_root() -> dict[str, str]:
@@ -41,6 +45,7 @@ def service_root() -> dict[str, str]:
         "status": "ok",
         "documentation": "/docs",
         "health": "/v1/health",
+        "advisor": "/v1/advisor/status",
         "api_base": "/v1",
         "authentication": "none (public beta)",
         "source": "https://github.com/cdimurro/quantity-and-quality",

@@ -9,15 +9,22 @@ ENV HOME=/home/user \
     PYTHONUNBUFFERED=1 \
     QQ_API_CORS_ORIGINS=https://exergyfactor.com,https://www.exergyfactor.com \
     QQ_API_REQUIRE_KEY=0 \
-    QQ_MCP_HTTP_ENABLED=1
+    QQ_MCP_HTTP_ENABLED=1 \
+    EXERGY_LEDGER_DB=/home/user/app/data/exergy_ledger.sqlite \
+    ADVISOR_MODEL=meta/muse-ember-1.1:free
 
 WORKDIR /home/user/app
 
 RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir \
-      "quantity-and-quality[api,mcp,fluids]==0.13.5"
+      "quantity-and-quality[api,mcp,fluids]==0.14.0" \
+      "exergy-ledger==0.4.1" \
+      "exergy-imperative==0.8.0" \
+      "information-physics==0.1.0" \
+      "httpx>=0.27.0" \
+    && python -c "from exergy_ledger.db_cache import download_published_db; download_published_db(dest='/home/user/app/data/exergy_ledger.sqlite')"
 
-COPY --chown=user app.py /home/user/app/app.py
+COPY --chown=user app.py advisor_standard_tools.py advisor_tools.py advisor_agent.py advisor_router.py /home/user/app/
 
 EXPOSE 7860 10000
 
