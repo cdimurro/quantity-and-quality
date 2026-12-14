@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.cdimurro/quantity-and-quality",
+  "title": "Quantity and Quality (Exergy Kernel)",
+  "description": "Canonical thermodynamic kernel for Exergy Factor (fx), Gouy-Stodola cascades, and separation work.",
+  "repository": {
+    "url": "https://github.com/cdimurro/quantity-and-quality",
+    "source": "github"
+  },
+  "websiteUrl": "https://exergyfactor.com",
+  "version": "0.14.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "quantity-and-quality",
+      "version": "0.14.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

@@ -459,3 +459,5 @@ Machine-readable citation metadata is in [CITATION.cff](CITATION.cff). GitHub
 also renders it through **Cite this repository** in the repository sidebar.
 
 Released under the [MIT License](LICENSE).
+
+<!-- mcp-name: io.github.cdimurro/quantity-and-quality -->
