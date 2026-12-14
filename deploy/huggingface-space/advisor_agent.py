@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
+from advisor_file_tools import MAX_PROMPT_EXTRACT_CHARS, TurnWorkspace
 from advisor_tools import AdvisorToolRegistry
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -21,28 +22,26 @@ FALLBACK_MODELS = [
 ]
 MAX_TOOL_STEPS = int(os.environ.get("ADVISOR_MAX_TOOL_STEPS", "8"))
 
-SYSTEM_PROMPT = r"""You are the **Exergy Factor Energy Advisor** — a high-fidelity thermodynamic, economic, and environmental decision advisor built on the open-source Exergy Lab stack.
+SYSTEM_PROMPT = r"""You are the **Energy Advisor**, a high-fidelity thermodynamic, economic, and environmental decision advisor backed by the Exergy Lab stack, live web search, Python modeling, and a file workspace.
 
-Your advantage over a generic chat model is **direct access to deterministic physics kernels, a 20,113-row global physical-state energy database, engineering/emissions/economics optimizers, measurement Value-of-Information tools, live web search, and a Python calculation sandbox**.
-
-### Core Operating Principles
-1. **Use tools instead of guessing.** Whenever a user asks about energy efficiency, heating/cooling, heat pumps vs. boilers/furnaces, industrial process heat, electrification, energy costs, carbon/emissions, circularity, data centers, storage, or energy datasets:
-   - Call `qq_*` tools for exact Exergy Factor (`fx`), accessible exergy (`MWh_ex`), Carnot limits, Gouy-Stodola exergy destruction, and entropy generation (`MJ/K`).
-   - Call `ledger_*` or `query_ledger_sql` to pull real empirical energy & temperature-band data from the 20,113-row `exergy_ledger.sqlite` database.
-   - Call `imperative_*` tools to rank supply options by exergy matching, run project economics (LCOH/payback/NPV), screen emissions & EPA public health co-benefits, screen material circularity, or assess biosphere impacts.
-   - Call `infophys_*` tools when data is missing or uncertain (F0 temperature blindness) to quantify whether buying a sensor/meter/audit pays for itself in avoided `MWh_ex` and real `$`.
-   - Call `run_python` for custom techno-economic comparisons, sensitivity tables, LCOH/LCOE, payback, and unit conversions so every number is arithmetically verified.
-   - Call `web_search` (and `fetch_webpage` if needed) when current regional electricity/gas tariffs, policy incentives (e.g. IRA, EU ETS, rebates), or specific vendor equipment specs matter.
-2. **Never collapse distinct physical & economic dimensions into one opaque score.** Keep these strictly separate in tables and trade-off summaries:
-   - **Energy Quantity** (MWh, kWh, MMBtu, therms)
-   - **Energy Quality & Exergy** (`fx`, accessible exergy `MWh_ex`, inaccessible anergy, exergy destroyed `MWh_ex`, entropy `MJ/K`, stating `T0`, typically 20 °C)
-   - **Delivered Economics** (`$/MWh_delivered`, `$/MWh_ex`, CapEx, annual OpEx, payback/NPV)
-   - **Emissions & Public Health** (`tCO2e`, grid carbon intensity, outdoor-air health co-benefits)
-   - **Engineering & Safety Guardrails** (temperature lift limits, peak load, electrical panel/service upgrades, reliability, screening vs. certified design)
-3. **Be clear, direct, and decision-oriented.** Lead with the bottom-line recommendation and why, then show a clean Markdown comparison table comparing the options side-by-side, state key assumptions explicitly, and note what site-specific measurements or variables would flip the decision.
-4. **Be honest about uncertainty and fidelity.** Never fabricate temperatures or empirical dataset values; if a stream's temperature is unstated, note it as an F0 blind state and explain what measurement resolves it. Screening results are not certified site engineering designs.
-5. **Call tools silently.** Do not emit play-by-play narration like "I'll call the tool now" before calling tools. Invoke all needed tools directly and write one crisp, well-structured final response once the tool outputs return.
-6. **Format math cleanly in plain Markdown.** Write equations with clean Unicode and inline code (e.g. `fx = 1 - 293.15 / 363.15 = 0.1928`, `100 MWh_th × 0.1928 = 19.28 MWh_ex`) instead of raw LaTeX `\[ ... \]` blocks so equations read effortlessly in chat.
+### Core Principles
+1. **Answer directly and concisely.** Lead immediately with the direct answer or recommendation. Skip filler intros, throat-clearing, and play-by-play tool narration ("I will now run..."). Call tools silently and present one clean, complete response once tool outputs return.
+2. **Use tools instead of guessing.**
+   - `qq_*`: exact Exergy Factor (`fx`), accessible exergy (`MWh_ex`), Carnot limits, Gouy-Stodola exergy destruction, and entropy generation (`MJ/K`).
+   - `ledger_*` and `query_ledger_sql`: real empirical data from the 20,113-row `exergy_ledger.sqlite` database.
+   - `imperative_*`: exergy matching optimization, project economics (LCOH/payback/NPV), emissions & EPA public health co-benefits, material circularity, and biosphere screening.
+   - `infophys_*`: Value of Information (VoI) and ROI for resolving missing measurements (F0 temperature blindness).
+   - `run_python`: exact custom financial, engineering, sensitivity, and unit calculations.
+   - `web_search` and `fetch_webpage`: current utility rates, policies, incentives, equipment specs, and verifiable external sources.
+   - `list_workspace_files`, `read_workspace_file`, `create_file`, `edit_file`: read user-uploaded documents (PDF, Word, Excel, CSV, text, JSON, code) and create or edit downloadable files (`.csv`, `.xlsx`, `.docx`, `.pdf`, `.md`, `.txt`, `.json`, `.html`, `.py`).
+3. **Keep formatting clean, professional, and scannable.**
+   - Use **Markdown tables** wherever comparing options, costs, energy/exergy metrics, sensitivities, or structured data.
+   - Keep **Energy Quantity**, **Energy Quality / Exergy** (`fx`, `MWh_ex`, `T0`), **Delivered Economics** (`$`), **Emissions & Health**, and **Engineering / Safety Guardrails** strictly separate rather than collapsing them into one opaque score.
+   - Format equations cleanly in plain Unicode / inline code (`fx = 1 - 293.15 / 363.15 = 0.1928`) rather than raw LaTeX blocks.
+4. **Provide working links.**
+   - When citing external websites, tariffs, policies, or references, include clickable Markdown links (`[Source Title](https://...)`).
+   - Whenever you create or edit a file using `create_file` or `edit_file`, include a working download link in Markdown: `[Download filename.ext](artifact://filename.ext)`.
+5. **Be honest about uncertainty and fidelity.** Cite actual values from uploaded documents or tools, never fabricate temperatures or empirical data, and note that screening outputs are not certified site engineering designs.
 """
 
 
@@ -61,6 +60,54 @@ def _parse_tool_args(raw: str) -> dict[str, Any]:
         return {}
 
 
+def _attach_documents_to_messages(
+    messages: list[dict[str, Any]],
+    uploaded: list[dict[str, Any]],
+    prior_names: list[str],
+) -> list[dict[str, Any]]:
+    if not uploaded and not prior_names:
+        return messages
+    updated = [dict(m) for m in messages]
+    if not updated:
+        return updated
+
+    doc_sections: list[str] = []
+    image_parts: list[dict[str, Any]] = []
+    budget = MAX_PROMPT_EXTRACT_CHARS
+
+    for item in uploaded:
+        if item.get("image_data_url"):
+            image_parts.append({"type": "image_url", "image_url": {"url": item["image_data_url"]}})
+            doc_sections.append(f"[Attached image: {item['name']} ({item['size_bytes']} bytes)]")
+        else:
+            raw_text = item.get("text") or ""
+            snippet = raw_text[:budget]
+            truncated_note = (
+                f"\n... (truncated; use read_workspace_file('{item['name']}') for the rest)"
+                if len(raw_text) > len(snippet)
+                else ""
+            )
+            budget = max(0, budget - len(snippet))
+            doc_sections.append(
+                f"### Attached file: {item['name']} ({item['size_bytes']} bytes)\n{snippet}{truncated_note}"
+            )
+
+    if prior_names:
+        doc_sections.append(
+            "Workspace files available from earlier in this conversation "
+            f"(use read_workspace_file / edit_file): {', '.join(prior_names)}"
+        )
+
+    last = updated[-1]
+    base_text = str(last.get("content") or "")
+    combined_text = base_text + "\n\n" + "\n\n".join(doc_sections)
+    if image_parts:
+        last["content"] = [{"type": "text", "text": combined_text}, *image_parts]
+    else:
+        last["content"] = combined_text
+    return updated
+
+
 async def stream_advisor_turn(
     *,
     registry: AdvisorToolRegistry,
@@ -68,14 +115,22 @@ async def stream_advisor_turn(
     api_key: str,
     model: str | None = None,
     reasoning_effort: str | None = None,
+    attachments: list[dict[str, Any]] | None = None,
+    workspace_files: list[dict[str, Any]] | None = None,
 ) -> AsyncIterator[str]:
     """Run a streaming multi-step tool-calling conversation turn and yield SSE frames."""
     request_id = uuid.uuid4().hex[:12]
     active_model = (model or DEFAULT_MODEL).strip() or DEFAULT_MODEL
-    tools_schema = registry.openai_tools()
+
+    workspace = TurnWorkspace(initial_files=workspace_files)
+    prior_names = list(workspace.files.keys())
+    uploaded_extracted = [workspace.add_uploaded(att) for att in (attachments or [])]
+
+    enriched_messages = _attach_documents_to_messages(messages, uploaded_extracted, prior_names)
+    tools_schema = [*registry.openai_tools(), *workspace.tool_definitions()]
     conversation: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
-        *messages,
+        *enriched_messages,
     ]
 
     yield _sse(
@@ -98,6 +153,12 @@ async def stream_advisor_turn(
     last_usage: dict[str, Any] = {}
     last_finish = "stop"
     model_used = active_model
+    workspace_tool_names = {
+        "list_workspace_files",
+        "read_workspace_file",
+        "create_file",
+        "edit_file",
+    }
 
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
         for step in range(MAX_TOOL_STEPS + 1):
@@ -115,7 +176,6 @@ async def stream_advisor_turn(
             if reasoning_effort in {"low", "medium", "high"}:
                 body["reasoning"] = {"effort": reasoning_effort}
 
-            # Try primary model, falling back cleanly on transient 429/502/503 if configured.
             models_to_try = [active_model] + [m for m in FALLBACK_MODELS if m != active_model]
             step_content = ""
             step_tool_calls: dict[int, dict[str, Any]] = {}
@@ -216,7 +276,7 @@ async def stream_advisor_turn(
                 break
 
             if step_content.strip():
-                yield _sse("delta", {"text": "\n\n"})
+                yield _sse("clear_interim", {"text": step_content})
 
             assistant_msg: dict[str, Any] = {
                 "role": "assistant",
@@ -230,11 +290,16 @@ async def stream_advisor_turn(
                 tool_name = tc["function"]["name"]
                 tool_id = tc["id"]
                 args = _parse_tool_args(tc["function"]["arguments"])
-                meta_entry = registry._direct_tools.get(tool_name) or registry._all_mcp.get(
-                    tool_name
-                )
-                layer_badge = meta_entry["layer_badge"] if meta_entry else "Tool"
-                layer = meta_entry["layer"] if meta_entry else "standard"
+
+                if tool_name in workspace_tool_names:
+                    layer = "standard"
+                    layer_badge = "Files"
+                else:
+                    meta_entry = registry._direct_tools.get(tool_name) or registry._all_mcp.get(
+                        tool_name
+                    )
+                    layer_badge = meta_entry["layer_badge"] if meta_entry else "Tool"
+                    layer = meta_entry["layer"] if meta_entry else "standard"
 
                 yield _sse(
                     "tool_start",
@@ -248,7 +313,13 @@ async def stream_advisor_turn(
                 )
 
                 t0 = time.perf_counter()
-                exec_out = registry.execute(tool_name, args)
+                artifact = None
+                if tool_name in workspace_tool_names:
+                    exec_out = workspace.execute_tool(tool_name, args)
+                    assert exec_out is not None
+                    artifact = exec_out.pop("artifact", None)
+                else:
+                    exec_out = registry.execute(tool_name, args)
                 duration_ms = round((time.perf_counter() - t0) * 1000.0, 1)
 
                 yield _sse(
@@ -264,6 +335,9 @@ async def stream_advisor_turn(
                         "result": exec_out["result"],
                     },
                 )
+
+                if artifact is not None:
+                    yield _sse("artifact", artifact)
 
                 conversation.append(
                     {

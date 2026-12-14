@@ -22,9 +22,14 @@ RUN python -m pip install --no-cache-dir --upgrade pip \
       "exergy-imperative==0.8.0" \
       "information-physics==0.1.0" \
       "httpx>=0.27.0" \
+      "pypdf>=5.0.0" \
+      "python-docx>=1.1.0" \
+      "openpyxl>=3.1.0" \
+      "python-pptx>=1.0.0" \
+      "fpdf2>=2.8.0" \
     && python -c "from exergy_ledger.db_cache import download_published_db; download_published_db(dest='/home/user/app/data/exergy_ledger.sqlite')"
 
-COPY --chown=user app.py advisor_standard_tools.py advisor_tools.py advisor_agent.py advisor_router.py /home/user/app/
+COPY --chown=user app.py advisor_standard_tools.py advisor_file_tools.py advisor_tools.py advisor_agent.py advisor_router.py /home/user/app/
 
 EXPOSE 7860 10000
 

@@ -26,6 +26,7 @@ SERVER_RATE_PER_MIN = int(os.environ.get("ADVISOR_RATE_PER_MIN", "8"))
 SERVER_RATE_PER_HOUR = int(os.environ.get("ADVISOR_RATE_PER_HOUR", "40"))
 BYOK_RATE_PER_MIN = int(os.environ.get("ADVISOR_BYOK_RATE_PER_MIN", "25"))
 BYOK_RATE_PER_HOUR = int(os.environ.get("ADVISOR_BYOK_RATE_PER_HOUR", "150"))
+MAX_TOTAL_ATTACHMENT_B64_CHARS = 18_000_000
 
 ALLOWED_MODELS = {
     "meta/muse-ember-1.1:free",
@@ -47,8 +48,17 @@ class ChatMessage(BaseModel):
     content: str = Field(..., min_length=1, max_length=24_000)
 
 
+class AttachmentPayload(BaseModel):
+    name: str = Field(..., min_length=1, max_length=200)
+    mime_type: str = Field(default="application/octet-stream", max_length=160)
+    content_base64: str | None = Field(default=None, max_length=14_000_000)
+    text: str | None = Field(default=None, max_length=500_000)
+
+
 class AdvisorChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(..., min_length=1, max_length=40)
+    attachments: list[AttachmentPayload] = Field(default_factory=list, max_length=8)
+    workspace_files: list[AttachmentPayload] = Field(default_factory=list, max_length=16)
     model: str | None = None
     reasoning_effort: Literal["low", "medium", "high"] | None = None
 
@@ -94,6 +104,8 @@ def advisor_status() -> dict[str, Any]:
         "available_models": sorted(ALLOWED_MODELS | {DEFAULT_MODEL}),
         "server_key_configured": has_server_key,
         "byok_supported": True,
+        "file_uploads_supported": True,
+        "file_downloads_supported": True,
         "rate_limits": {
             "server_key_per_minute": SERVER_RATE_PER_MIN,
             "server_key_per_hour": SERVER_RATE_PER_HOUR,
@@ -123,6 +135,15 @@ async def advisor_chat(
             detail="No OpenRouter API key is configured on this server yet. Add your own OpenRouter key in Settings to chat immediately.",
         )
 
+    total_b64 = sum(
+        len(a.content_base64 or "") for a in [*payload.attachments, *payload.workspace_files]
+    )
+    if total_b64 > MAX_TOTAL_ATTACHMENT_B64_CHARS:
+        raise HTTPException(
+            status_code=413,
+            detail="Combined attachment size exceeds the 13 MB request limit. Remove or compress large files.",
+        )
+
     is_byok = bool(byok)
     _check_rate_limit(_client_ip(request), is_byok=is_byok)
 
@@ -131,6 +152,8 @@ async def advisor_chat(
         chosen_model = DEFAULT_MODEL
 
     messages = [{"role": m.role, "content": m.content} for m in payload.messages]
+    attachments = [a.model_dump() for a in payload.attachments]
+    workspace_files = [w.model_dump() for w in payload.workspace_files]
     reg = get_registry()
 
     return StreamingResponse(
@@ -140,6 +163,8 @@ async def advisor_chat(
             api_key=api_key,
             model=chosen_model,
             reasoning_effort=payload.reasoning_effort,
+            attachments=attachments,
+            workspace_files=workspace_files,
         ),
         media_type="text/event-stream",
         headers={
