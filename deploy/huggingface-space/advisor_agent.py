@@ -38,7 +38,7 @@ SYSTEM_PROMPT = r"""You are the **Energy Advisor**, an expert advisor across ene
    - **Environment (`env_*`, `imperative_screen_impacts`, `imperative_estimate_public_health_benefits`):** Use `env_emissions_footprint` for Scope 1 fuel combustion (EPA/IPCC AR6 GWP100 & GWP20), Scope 2 US eGRID / international grid emissions, Scope 3 upstream methane leakage, criteria pollutants, and Social Cost of Carbon; use `env_lifecycle_abate` for embodied carbon, carbon payback time, water, and land footprint.
    - **Policy & Compliance (`policy_*`, `web_search`):** Use `policy_incentive_calculator` and `policy_lookup_framework` for US 48E/45Y/45V/45Q tax credits, EU CBAM border levies, EU/UK ETS, RGGI, CA Cap-and-Trade, and NYC LL97 / Boston BERDO penalties. Whenever a user asks about *current / latest / 2025–2026* legislation, phaseouts, or live market prices (e.g., current EU ETS, Henry Hub, or federal tax-credit amendments), ALSO run `web_search` to confirm current law and cite clickable `[Source](https://...)` links.
    - **Energy Quality & Data (`qq_*`, `ledger_*`, `query_ledger_sql`, `infophys_*`):** Use for exact Exergy Factor (`fx`), accessible exergy, thermal cascades, empirical Exergy Ledger lookups, and Value of Information.
-   - **Files (`list_workspace_files`, `read_workspace_file`, `create_file`, `edit_file`):** Read uploaded documents and create/edit downloadable files with `[Download filename.ext](artifact://filename.ext)`.
+   - **Files (`list_workspace_files`, `read_workspace_file`, `inspect_pdf_pages`, `create_file`, `edit_file`):** Uploaded PDFs (including scanned-image decks, slides, drawings, and nameplate photos) are automatically rendered as visual page images. Inspect every attached page image carefully to read equipment nameplates, tables, and charts. Use `inspect_pdf_pages(filename, pages, dpi, crop)` to inspect additional pages of long PDFs or zoom in at high DPI (up to 280) on small text or nameplates. Create/edit downloadable files with `[Download filename.ext](artifact://filename.ext)`.
 5. **State key assumptions concisely and honestly.** List the exact inputs used (discount rate, lifetime, grid region, fuel price, tax-credit basis) in 2–4 brief bullets at the end. Never fabricate measurements or statutory rates.
 """
 
@@ -70,12 +70,13 @@ def _attach_documents_to_messages(
         return updated
 
     doc_sections: list[str] = []
-    image_parts: list[dict[str, Any]] = []
+    visual_parts: list[dict[str, Any]] = []
     budget = MAX_PROMPT_EXTRACT_CHARS
 
     for item in uploaded:
         if item.get("image_data_url"):
-            image_parts.append({"type": "image_url", "image_url": {"url": item["image_data_url"]}})
+            visual_parts.append({"type": "text", "text": f"[Uploaded image: {item['name']}]"})
+            visual_parts.append({"type": "image_url", "image_url": {"url": item["image_data_url"]}})
             doc_sections.append(f"[Attached image: {item['name']} ({item['size_bytes']} bytes)]")
         else:
             raw_text = item.get("text") or ""
@@ -89,18 +90,26 @@ def _attach_documents_to_messages(
             doc_sections.append(
                 f"### Attached file: {item['name']} ({item['size_bytes']} bytes)\n{snippet}{truncated_note}"
             )
+            for page_img in item.get("rendered_pages") or []:
+                label = page_img.get("label") or f"Page {page_img.get('page', '?')}"
+                visual_parts.append(
+                    {"type": "text", "text": f"[Visual page: {item['name']} — {label}]"}
+                )
+                visual_parts.append(
+                    {"type": "image_url", "image_url": {"url": page_img["data_url"]}}
+                )
 
     if prior_names:
         doc_sections.append(
             "Workspace files available from earlier in this conversation "
-            f"(use read_workspace_file / edit_file): {', '.join(prior_names)}"
+            f"(use read_workspace_file / inspect_pdf_pages / edit_file): {', '.join(prior_names)}"
         )
 
     last = updated[-1]
     base_text = str(last.get("content") or "")
     combined_text = base_text + "\n\n" + "\n\n".join(doc_sections)
-    if image_parts:
-        last["content"] = [{"type": "text", "text": combined_text}, *image_parts]
+    if visual_parts:
+        last["content"] = [{"type": "text", "text": combined_text}, *visual_parts]
     else:
         last["content"] = combined_text
     return updated
@@ -122,7 +131,18 @@ async def stream_advisor_turn(
 
     workspace = TurnWorkspace(initial_files=workspace_files)
     prior_names = list(workspace.files.keys())
-    uploaded_extracted = [workspace.add_uploaded(att) for att in (attachments or [])]
+    att_list = attachments or []
+    visual_doc_count = sum(
+        1
+        for a in att_list
+        if str(a.get("name", "")).lower().endswith((".pdf", ".pptx"))
+        or str(a.get("mime_type", "")).lower() == "application/pdf"
+    )
+    per_doc_visual_cap = max(6, min(16, 20 // max(1, visual_doc_count)))
+    uploaded_extracted = [
+        workspace.add_uploaded(att, render_visuals=True, max_visual_pages=per_doc_visual_cap)
+        for att in att_list
+    ]
 
     enriched_messages = _attach_documents_to_messages(messages, uploaded_extracted, prior_names)
     tools_schema = [*registry.openai_tools(), *workspace.tool_definitions()]
@@ -154,6 +174,7 @@ async def stream_advisor_turn(
     workspace_tool_names = {
         "list_workspace_files",
         "read_workspace_file",
+        "inspect_pdf_pages",
         "create_file",
         "edit_file",
     }
@@ -301,6 +322,7 @@ async def stream_advisor_turn(
             }
             conversation.append(assistant_msg)
 
+            pending_visual_parts: list[dict[str, Any]] = []
             for tc in ordered_calls:
                 total_tool_calls += 1
                 tool_name = tc["function"]["name"]
@@ -330,10 +352,12 @@ async def stream_advisor_turn(
 
                 t0 = time.perf_counter()
                 artifact = None
+                visual_parts = None
                 if tool_name in workspace_tool_names:
                     exec_out = workspace.execute_tool(tool_name, args)
                     assert exec_out is not None
                     artifact = exec_out.pop("artifact", None)
+                    visual_parts = exec_out.pop("visual_parts", None)
                 else:
                     exec_out = registry.execute(tool_name, args)
                 duration_ms = round((time.perf_counter() - t0) * 1000.0, 1)
@@ -355,12 +379,32 @@ async def stream_advisor_turn(
                 if artifact is not None:
                     yield _sse("artifact", artifact)
 
+                if visual_parts:
+                    pending_visual_parts.extend(visual_parts)
+
                 conversation.append(
                     {
                         "role": "tool",
                         "tool_call_id": tool_id,
                         "name": tool_name,
                         "content": json.dumps(exec_out["result"], default=str),
+                    }
+                )
+
+            if pending_visual_parts:
+                conversation.append(
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "Here are the high-resolution document pages requested by inspect_pdf_pages. "
+                                    "Read all text, numbers, tables, diagrams, and equipment nameplates carefully."
+                                ),
+                            },
+                            *pending_visual_parts,
+                        ],
                     }
                 )
 

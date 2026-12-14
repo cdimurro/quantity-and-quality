@@ -14,6 +14,14 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from advisor_pdf_vision import (
+    MAX_AUTO_VISUAL_PAGES_PER_PDF,
+    analyze_pdf_document,
+    extract_pptx_visual_images,
+    normalize_image_data_url,
+    render_pdf_pages_for_tool,
+)
+
 MAX_FILE_BYTES = 10 * 1024 * 1024
 MAX_PROMPT_EXTRACT_CHARS = 30_000
 MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
@@ -161,8 +169,13 @@ def _extract_pptx(raw: bytes) -> str:
         return "\n\n".join(slides) or "(Presentation had no text)"
 
 
-def extract_attachment(att: dict[str, Any]) -> dict[str, Any]:
-    """Decode and extract text or image payload from a user-uploaded attachment."""
+def extract_attachment(
+    att: dict[str, Any],
+    *,
+    render_visuals: bool = True,
+    max_visual_pages: int = MAX_AUTO_VISUAL_PAGES_PER_PDF,
+) -> dict[str, Any]:
+    """Decode and extract text and visual page images from a user-uploaded attachment."""
     name = sanitize_filename(att.get("name") or "attachment.txt")
     ext = Path(name).suffix.lower()
     mime = (att.get("mime_type") or _guess_mime(name)).strip()
@@ -177,6 +190,9 @@ def extract_attachment(att: dict[str, Any]) -> dict[str, Any]:
             "kind": "text",
             "text": text,
             "image_data_url": None,
+            "rendered_pages": [],
+            "page_count": None,
+            "raw_bytes": raw,
         }
 
     b64 = str(att.get("content_base64") or "").strip()
@@ -192,6 +208,9 @@ def extract_attachment(att: dict[str, Any]) -> dict[str, Any]:
             "kind": "error",
             "text": f"Could not decode base64 for {name}: {exc}",
             "image_data_url": None,
+            "rendered_pages": [],
+            "page_count": None,
+            "raw_bytes": None,
         }
     if len(raw) > MAX_FILE_BYTES:
         return {
@@ -201,29 +220,55 @@ def extract_attachment(att: dict[str, Any]) -> dict[str, Any]:
             "kind": "error",
             "text": f"{name} exceeds the 10 MB upload limit.",
             "image_data_url": None,
+            "rendered_pages": [],
+            "page_count": None,
+            "raw_bytes": None,
         }
 
     if ext in _IMAGE_EXTS or mime.startswith("image/"):
         img_mime = mime if mime.startswith("image/") else _guess_mime(name, "image/png")
-        data_url = f"data:{img_mime};base64,{base64.b64encode(raw).decode('ascii')}"
+        data_url, final_mime = normalize_image_data_url(raw, img_mime)
         return {
             "name": name,
-            "mime_type": img_mime,
+            "mime_type": final_mime,
             "size_bytes": len(raw),
             "kind": "image",
-            "text": f"[Uploaded image: {name}, {len(raw)} bytes, {img_mime}]",
+            "text": f"[Uploaded image: {name}, {len(raw)} bytes, {final_mime}]",
             "image_data_url": data_url,
+            "rendered_pages": [],
+            "page_count": None,
+            "raw_bytes": raw,
         }
 
+    rendered_pages: list[dict[str, Any]] = []
+    page_count: int | None = None
     try:
-        if ext == ".pdf":
-            extracted = _extract_pdf(raw)
+        if ext == ".pdf" or mime == "application/pdf":
+            if render_visuals:
+                pdf_info = analyze_pdf_document(
+                    raw, filename=name, max_visual_pages=max_visual_pages
+                )
+                extracted = pdf_info["text"]
+                rendered_pages = pdf_info["rendered_pages"]
+                page_count = pdf_info["page_count"]
+            else:
+                extracted = _extract_pdf(raw)
+                try:
+                    from pypdf import PdfReader
+
+                    page_count = len(PdfReader(io.BytesIO(raw)).pages)
+                except Exception:
+                    page_count = None
         elif ext in {".xlsx", ".xlsm"}:
             extracted = _extract_xlsx(raw)
         elif ext == ".docx":
             extracted = _extract_docx(raw)
         elif ext == ".pptx":
             extracted = _extract_pptx(raw)
+            if render_visuals:
+                rendered_pages = extract_pptx_visual_images(
+                    raw, max_images=min(8, max_visual_pages)
+                )
         elif ext in _TEXT_EXTS or mime.startswith("text/") or "json" in mime or "xml" in mime:
             extracted = raw.decode("utf-8", errors="replace")
         else:
@@ -238,6 +283,9 @@ def extract_attachment(att: dict[str, Any]) -> dict[str, Any]:
         "kind": "document",
         "text": extracted,
         "image_data_url": None,
+        "rendered_pages": rendered_pages,
+        "page_count": page_count,
+        "raw_bytes": raw,
     }
 
 
@@ -374,13 +422,46 @@ class TurnWorkspace:
         self.files: dict[str, dict[str, Any]] = {}
         self.generated_artifacts: list[dict[str, Any]] = []
         for item in initial_files or []:
-            self.add_uploaded(item)
+            self.add_uploaded(item, render_visuals=False)
 
-    def add_uploaded(self, att: dict[str, Any]) -> dict[str, Any]:
-        extracted = extract_attachment(att)
+    def add_uploaded(
+        self,
+        att: dict[str, Any],
+        *,
+        render_visuals: bool = True,
+        max_visual_pages: int = MAX_AUTO_VISUAL_PAGES_PER_PDF,
+    ) -> dict[str, Any]:
+        extracted = extract_attachment(
+            att, render_visuals=render_visuals, max_visual_pages=max_visual_pages
+        )
         extracted["source"] = "uploaded"
         self.files[extracted["name"]] = extracted
         return extracted
+
+    def inspect_pdf_pages(
+        self,
+        filename: str,
+        pages: list[int],
+        dpi: int = 200,
+        crop: list[float] | None = None,
+    ) -> dict[str, Any]:
+        key = sanitize_filename(filename)
+        entry = self.files.get(key) or self.files.get(filename)
+        if not entry:
+            return {
+                "ok": False,
+                "error": f"File '{filename}' not found. Available files: {list(self.files.keys())}",
+            }
+        raw = entry.get("raw_bytes")
+        ext = Path(entry["name"]).suffix.lower()
+        if not raw or (ext != ".pdf" and entry.get("mime_type") != "application/pdf"):
+            return {
+                "ok": False,
+                "error": f"'{entry['name']}' is not a PDF with binary content available for visual page rendering.",
+            }
+        return render_pdf_pages_for_tool(
+            raw, filename=entry["name"], pages=pages, dpi=dpi, crop=crop
+        )
 
     def list_files(self) -> dict[str, Any]:
         items = [
@@ -458,6 +539,9 @@ class TurnWorkspace:
             "source": "generated",
             "text": body,
             "image_data_url": None,
+            "rendered_pages": [],
+            "page_count": None,
+            "raw_bytes": raw,
         }
         self.generated_artifacts.append(artifact)
         return {
@@ -508,6 +592,41 @@ class TurnWorkspace:
                     "name": "list_workspace_files",
                     "description": "List all files uploaded by the user or created/edited in this conversation.",
                     "parameters": {"type": "object", "properties": {}},
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "inspect_pdf_pages",
+                    "description": (
+                        "Render specific pages of an uploaded PDF visually at high resolution (up to 280 DPI), "
+                        "optionally cropped to a normalized region [x0, y0, x1, y1] (0.0 to 1.0) to zoom in on "
+                        "equipment nameplates, small tables, or engineering drawings."
+                    ),
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "filename": {
+                                "type": "string",
+                                "description": "PDF filename in the workspace.",
+                            },
+                            "pages": {
+                                "type": "array",
+                                "items": {"type": "integer"},
+                                "description": "1-based page numbers to render (max 6 per call).",
+                            },
+                            "dpi": {
+                                "type": "integer",
+                                "description": "Render resolution in DPI (72-280, default 200; use 240-280 for small nameplates).",
+                            },
+                            "crop": {
+                                "type": "array",
+                                "items": {"type": "number"},
+                                "description": "Optional normalized crop box [x0, y0, x1, y1] in 0.0..1.0 to zoom onto a nameplate or table.",
+                            },
+                        },
+                        "required": ["filename", "pages"],
+                    },
                 },
             },
             {
@@ -594,6 +713,13 @@ class TurnWorkspace:
     def execute_tool(self, name: str, args: dict[str, Any]) -> dict[str, Any] | None:
         if name == "list_workspace_files":
             res = self.list_files()
+        elif name == "inspect_pdf_pages":
+            res = self.inspect_pdf_pages(
+                args.get("filename", ""),
+                pages=args.get("pages") or [],
+                dpi=args.get("dpi", 200),
+                crop=args.get("crop"),
+            )
         elif name == "read_workspace_file":
             res = self.read_file(
                 args.get("filename", ""), args.get("offset_chars", 0), args.get("max_chars", 24_000)
@@ -611,9 +737,13 @@ class TurnWorkspace:
             return None
 
         artifact = res.pop("_artifact", None) if isinstance(res, dict) else None
+        visual_parts = res.pop("_visual_parts", None) if isinstance(res, dict) else None
         ok = bool(isinstance(res, dict) and res.get("ok", True))
         if name in {"create_file", "edit_file"} and ok:
             summary = f"Saved {res['filename']} ({res['size_bytes']} B)"
+        elif name == "inspect_pdf_pages" and ok:
+            pages_str = ",".join(str(p) for p in res.get("pages_rendered", []))
+            summary = f"Rendered {res['filename']} page(s) {pages_str} @ {res.get('dpi', 200)} DPI"
         elif name == "list_workspace_files":
             summary = f"{res.get('count', 0)} file(s) in workspace"
         elif name == "read_workspace_file" and ok:
@@ -627,4 +757,5 @@ class TurnWorkspace:
             "summary": summary,
             "result": res,
             "artifact": artifact,
+            "visual_parts": visual_parts,
         }

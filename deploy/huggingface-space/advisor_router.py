@@ -26,7 +26,7 @@ SERVER_RATE_PER_MIN = int(os.environ.get("ADVISOR_RATE_PER_MIN", "8"))
 SERVER_RATE_PER_HOUR = int(os.environ.get("ADVISOR_RATE_PER_HOUR", "40"))
 BYOK_RATE_PER_MIN = int(os.environ.get("ADVISOR_BYOK_RATE_PER_MIN", "25"))
 BYOK_RATE_PER_HOUR = int(os.environ.get("ADVISOR_BYOK_RATE_PER_HOUR", "150"))
-MAX_TOTAL_ATTACHMENT_B64_CHARS = 18_000_000
+MAX_TOTAL_ATTACHMENT_B64_CHARS = 28_000_000
 
 ALLOWED_MODELS = {
     "meta/muse-ember-1.1:free",
@@ -105,6 +105,7 @@ def advisor_status() -> dict[str, Any]:
         "server_key_configured": has_server_key,
         "byok_supported": True,
         "file_uploads_supported": True,
+        "scanned_pdf_vision_supported": True,
         "file_downloads_supported": True,
         "rate_limits": {
             "server_key_per_minute": SERVER_RATE_PER_MIN,
@@ -141,7 +142,7 @@ async def advisor_chat(
     if total_b64 > MAX_TOTAL_ATTACHMENT_B64_CHARS:
         raise HTTPException(
             status_code=413,
-            detail="Combined attachment size exceeds the 13 MB request limit. Remove or compress large files.",
+            detail="Combined attachment size exceeds the 20 MB request limit. Remove or compress large files.",
         )
 
     is_byok = bool(byok)

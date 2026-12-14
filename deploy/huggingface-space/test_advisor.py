@@ -378,3 +378,73 @@ def test_stream_advisor_turn_never_flashes_interim_content_before_tools(monkeypa
     assert delta_text == "At 90 °C, fx = 0.193."
     reasoning_text = "".join(d["text"] for ev, d in frames if ev == "reasoning_delta")
     assert "Let me compute that first." in reasoning_text
+
+
+def _make_scanned_image_pdf_bytes() -> bytes:
+    """Create a real 2-page scanned-image PDF with zero extractable text (nameplate on page 2)."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    p1 = Image.new("RGB", (800, 500), "white")
+    d1 = ImageDraw.Draw(p1)
+    d1.rectangle([20, 20, 780, 480], outline="black", width=4)
+    d1.text((60, 80), "PLANT AUDIT SLIDE DECK - PAGE 1", fill="black")
+
+    p2 = Image.new("RGB", (800, 500), "white")
+    d2 = ImageDraw.Draw(p2)
+    d2.rectangle([40, 40, 760, 300], outline="black", width=5)
+    d2.text((70, 70), "NAMEPLATE: CHILLER MODEL CH-900X", fill="black")
+    d2.text((70, 130), "CAPACITY: 350 TONS / 480V 3-PH / 60 HZ", fill="black")
+
+    buf = io.BytesIO()
+    p1.save(buf, format="PDF", resolution=150.0, save_all=True, append_images=[p2])
+    return buf.getvalue()
+
+
+def test_scanned_image_pdf_renders_visual_pages_and_supports_high_dpi_zoom():
+    import advisor_agent
+
+    pdf_bytes = _make_scanned_image_pdf_bytes()
+    pdf_b64 = base64.b64encode(pdf_bytes).decode("ascii")
+
+    extracted = extract_attachment(
+        {"name": "scanned_deck.pdf", "mime_type": "application/pdf", "content_base64": pdf_b64}
+    )
+    assert extracted["page_count"] == 2
+    assert len(extracted["rendered_pages"]) == 2
+    assert extracted["rendered_pages"][0]["page"] == 1
+    assert extracted["rendered_pages"][1]["page"] == 2
+    assert extracted["rendered_pages"][1]["data_url"].startswith("data:image/jpeg;base64,")
+    assert "rendered visually as images" in extracted["text"]
+
+    msgs = advisor_agent._attach_documents_to_messages(
+        [{"role": "user", "content": "Read the nameplate."}],
+        [extracted],
+        [],
+    )
+    content = msgs[-1]["content"]
+    assert isinstance(content, list)
+    image_blocks = [part for part in content if part.get("type") == "image_url"]
+    assert len(image_blocks) == 2
+
+    ws = TurnWorkspace(
+        initial_files=[
+            {"name": "scanned_deck.pdf", "mime_type": "application/pdf", "content_base64": pdf_b64}
+        ]
+    )
+    zoom = ws.execute_tool(
+        "inspect_pdf_pages",
+        {
+            "filename": "scanned_deck.pdf",
+            "pages": [2],
+            "dpi": 240,
+            "crop": [0.0, 0.0, 1.0, 0.65],
+        },
+    )
+    assert zoom is not None and zoom["ok"] is True
+    assert zoom["result"]["pages_rendered"] == [2]
+    assert zoom["result"]["dpi"] == 240
+    assert "data:image" not in str(zoom["result"])
+    assert isinstance(zoom["visual_parts"], list)
+    assert any(p.get("type") == "image_url" for p in zoom["visual_parts"])
