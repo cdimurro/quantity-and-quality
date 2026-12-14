@@ -292,6 +292,7 @@ def test_upgraded_economics_environmental_and_policy_engines():
     )
     assert ll97["ok"] is True and ll97["result"]["annual_compliance_cost_usd"] == 600 * 268.0
 
+
 def test_stream_advisor_turn_never_flashes_interim_content_before_tools(monkeypatch):
     import asyncio
     import json
