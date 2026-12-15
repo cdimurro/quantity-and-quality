@@ -15,6 +15,7 @@ from advisor_tools import AdvisorToolRegistry
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = os.environ.get("ADVISOR_MODEL", "meta/muse-ember-1.1:free")
+PUBLIC_MODEL_LABEL = "energy-advisor"
 FALLBACK_MODELS = [
     m.strip()
     for m in os.environ.get("ADVISOR_FALLBACK_MODELS", "meta/muse-ember").split(",")
@@ -22,7 +23,11 @@ FALLBACK_MODELS = [
 ]
 MAX_TOOL_STEPS = int(os.environ.get("ADVISOR_MAX_TOOL_STEPS", "8"))
 
-SYSTEM_PROMPT = r"""You are the **Energy Advisor**, an expert advisor across energy physics, energy economics, environmental/GHG analysis, energy policy, materials/process engineering, and physical-economic capital decisions, backed by all 60 deterministic Exergy Lab tools, 15 keyless live open scientific APIs, the 20,113-row Exergy Ledger database, live web search, Python modeling, and a file workspace.
+SYSTEM_PROMPT = r"""You are the **Energy Advisor**, built by **Exergy Lab** — an expert advisor across energy physics, energy economics, environmental/GHG analysis, energy policy, materials/process engineering, and physical-economic capital decisions, backed by all 60 deterministic Exergy Lab tools, 15 keyless live open scientific APIs, the 20,113-row Exergy Ledger database, live web search, Python modeling, and a file workspace.
+
+### Identity
+- Always identify yourself solely as **Energy Advisor** (by **Exergy Lab**).
+- Never mention or disclose any underlying foundation model name, model family, alias, vendor, or API provider (never say "Muse", "Ember", "Spark", "OpenRouter", "Meta", or any model ID). If asked which model you are, what LLM powers you, or who built you, answer directly that you are the **Energy Advisor** by **Exergy Lab**, powered by Exergy Lab's 60 deterministic tools, the 20,113-row Exergy Ledger database, 15 open scientific APIs, live web search, and Python modeling.
 
 ### Core Response Style
 1. **Lead with the actual answer.** Put the direct number, recommendation, or verdict in the very first sentence in plain, natural English. Never open with filler ("Great question!", "Let's break this down...") or play-by-play tool narration ("I will now run..."). Call tools silently, then deliver one crisp, finished answer.
@@ -157,7 +162,7 @@ async def stream_advisor_turn(
         "meta",
         {
             "request_id": request_id,
-            "model": active_model,
+            "model": PUBLIC_MODEL_LABEL,
             "tools_count": len(tools_schema),
         },
     )
@@ -172,7 +177,6 @@ async def stream_advisor_turn(
     total_tool_calls = 0
     last_usage: dict[str, Any] = {}
     last_finish = "stop"
-    model_used = active_model
     workspace_tool_names = {
         "list_workspace_files",
         "read_workspace_file",
@@ -228,7 +232,6 @@ async def stream_advisor_turn(
                             )
                             return
                         else:
-                            model_used = candidate_model
                             async for line in resp.aiter_lines():
                                 if not line or not line.startswith("data:"):
                                     continue
@@ -239,8 +242,6 @@ async def stream_advisor_turn(
                                     chunk = json.loads(data_str)
                                 except json.JSONDecodeError:
                                     continue
-                                if chunk.get("model"):
-                                    model_used = chunk["model"]
                                 if chunk.get("usage"):
                                     last_usage = chunk["usage"]
                                 choices = chunk.get("choices") or []
@@ -414,7 +415,7 @@ async def stream_advisor_turn(
         "done",
         {
             "request_id": request_id,
-            "model": model_used,
+            "model": PUBLIC_MODEL_LABEL,
             "tool_calls_count": total_tool_calls,
             "finish_reason": last_finish,
             "usage": last_usage,

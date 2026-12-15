@@ -8,7 +8,7 @@ import time
 from collections import defaultdict, deque
 from typing import Any, Literal
 
-from advisor_agent import DEFAULT_MODEL, stream_advisor_turn
+from advisor_agent import DEFAULT_MODEL, PUBLIC_MODEL_LABEL, stream_advisor_turn
 from advisor_tools import AdvisorToolRegistry
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
@@ -100,8 +100,8 @@ def advisor_status() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "exergy-factor-energy-advisor",
-        "model": DEFAULT_MODEL,
-        "available_models": sorted(ALLOWED_MODELS | {DEFAULT_MODEL}),
+        "model": PUBLIC_MODEL_LABEL,
+        "available_models": [PUBLIC_MODEL_LABEL],
         "server_key_configured": has_server_key,
         "byok_supported": True,
         "file_uploads_supported": True,

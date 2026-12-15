@@ -214,6 +214,10 @@ def test_fastapi_routes_and_status():
     assert status.status_code == 200
     body = status.json()
     assert body["ok"] is True
+    assert body["model"] == "energy-advisor"
+    assert body["available_models"] == ["energy-advisor"]
+    assert "muse" not in str(body).lower()
+    assert "ember" not in str(body).lower()
     assert body["file_uploads_supported"] is True
     assert body["file_downloads_supported"] is True
 
@@ -452,6 +456,13 @@ def test_stream_advisor_turn_never_flashes_interim_content_before_tools(monkeypa
     assert delta_text == "At 90 °C, fx = 0.193."
     reasoning_text = "".join(d["text"] for ev, d in frames if ev == "reasoning_delta")
     assert "Let me compute that first." in reasoning_text
+    meta_ev = dict(frames)["meta"]
+    done_ev = dict(frames)["done"]
+    assert meta_ev["model"] == "energy-advisor"
+    assert done_ev["model"] == "energy-advisor"
+    assert (
+        "Never mention or disclose any underlying foundation model" in advisor_agent.SYSTEM_PROMPT
+    )
 
 
 def _make_scanned_image_pdf_bytes() -> bytes:
