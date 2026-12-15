@@ -383,10 +383,14 @@ calculators, capabilities, carrier registry, fidelity tiers, and reference
 examples. It runs locally, calls the package directly, and sends no calculation
 data to a hosted service.
 
-After the custom domain is attached, the free Render blueprint mounts the same
-keyless server at `https://api.exergyfactor.com/mcp/` using MCP streamable HTTP.
-Hosted MCP access is intentionally limited to deterministic calculations and
-reference data; the regular HTTP endpoints are also public during the beta.
+All 14 tools retain JSON text results, including on MCP `2024-11-05`. Clients
+negotiating `2025-06-18` or `2025-11-25` also receive output schemas and
+`structuredContent`. For list-valued results, `structuredContent.items` is the
+list; the legacy JSON text still has the list at its root. Tool execution
+errors retain `isError` and JSON text with an error and a stable code.
+
+MCP uses local stdio; the public beta at `https://api.exergyfactor.com/v1` is
+an HTTP API and does not expose an MCP endpoint.
 
 The packaged schemas are:
 

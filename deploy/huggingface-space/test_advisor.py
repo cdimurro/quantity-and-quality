@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import io
 import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+from pypdf import PdfReader
 
 DEPLOY_DIR = Path(__file__).resolve().parent
 if str(DEPLOY_DIR) not in sys.path:
@@ -91,13 +93,51 @@ def test_file_workspace_upload_create_and_edit():
         },
     )
     assert pdf is not None and pdf["ok"] is True
-    assert base64.b64decode(pdf["artifact"]["content_base64"]).startswith(b"%PDF")
+    exported = PdfReader(io.BytesIO(base64.b64decode(pdf["artifact"]["content_base64"])))
+    assert exported.pages[0].extract_text() == "Exergy Brief\nHeat pump destroys 5.8x less exergy."
+
+
+def test_pdf_export_unicode_blank_lines_and_automatic_page_break():
+    text = "# Bilan d’énergie — ΔT\n\n## Résultats\nCO₂e = 2.4 t; 80 °C; €41/MWh\n"
+    lines = [f"Record {i:02}: pressure and temperature." for i in range(70)]
+    result = TurnWorkspace().execute_tool(
+        "create_file", {"filename": "unicode.pdf", "content": text + "\n".join(lines)}
+    )
+    assert result is not None and result["ok"], result
+    reader = PdfReader(io.BytesIO(base64.b64decode(result["artifact"]["content_base64"])))
+    assert len(reader.pages) == 2
+    extracted = "\n".join(page.extract_text() for page in reader.pages)
+    assert extracted.splitlines() == [
+        "Bilan d’énergie — ΔT",
+        "Résultats",
+        "CO₂e = 2.4 t; 80 °C; €41/MWh",
+        *lines,
+    ]
+    positions = {}
+
+    def visit(value, _cm, tm, _font, _size):
+        if value.strip():
+            positions[value.strip()] = tm[5]
+
+    reader.pages[0].extract_text(visitor_text=visit)
+    heading_gap = positions["Bilan d’énergie — ΔT"] - positions["Résultats"]
+    line_gap = positions[lines[0]] - positions[lines[1]]
+    assert heading_gap > 2 * line_gap
+
+
+def test_pdf_export_reports_unsupported_glyph_without_an_artifact():
+    result = TurnWorkspace().execute_tool(
+        "create_file", {"filename": "unsupported.pdf", "content": "\U0010ffff"}
+    )
+    assert result is not None and result["ok"] is False
+    assert "U+10FFFF" in result["summary"] and "DOCX" in result["summary"]
+    assert result.get("artifact") is None
 
 
 def test_tool_registry_all_four_exergy_lab_layers():
     reg = AdvisorToolRegistry()
     catalog = reg.public_catalog()
-    assert catalog["direct_tool_count"] >= 35
+    assert catalog["direct_tool_count"] == 47
     assert catalog["total_exergy_lab_tools"] == 60
     assert catalog["layers"]["qq"]["tool_count"] == 14
     assert catalog["layers"]["ledger"]["tool_count"] == 18
@@ -186,6 +226,8 @@ def test_tool_registry_all_four_exergy_lab_layers():
     )
     assert policy["ok"] is True
     assert policy["result"]["verdict"] in {"act_now", "check_first", "do_not_act"}
+    assert policy["result"]["decision_record"]["authorizes_action"] is False
+    assert isinstance(policy["result"]["decision_record"]["display"], str)
 
     invoked = reg.execute(
         "exergy_lab_invoke",
@@ -201,7 +243,11 @@ def test_tool_registry_all_four_exergy_lab_layers():
     assert invoked["ok"] is True
 
 
-def test_fastapi_routes_and_status():
+def test_fastapi_routes_and_status(monkeypatch):
+    import advisor_release
+
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.setenv("ADVISOR_BUILD_ID", "not-a-valid-build-test-value")
     client = TestClient(app)
     root = client.get("/")
     assert root.status_code == 200
@@ -211,15 +257,91 @@ def test_fastapi_routes_and_status():
     assert health.status_code == 200
 
     status = client.get("/v1/advisor/status")
-    assert status.status_code == 200
+    assert status.status_code == 503
     body = status.json()
-    assert body["ok"] is True
+    assert body["ok"] is False
+    assert body["readiness"] == "not_ready"
+    assert not body["readiness_checks"]["server_key_configured"]
+    assert body["build_id"] is None
+    assert "not-a-valid-build-test-value" not in status.text
     assert body["model"] == "energy-advisor"
     assert body["available_models"] == ["energy-advisor"]
     assert "muse" not in str(body).lower()
     assert "ember" not in str(body).lower()
     assert body["file_uploads_supported"] is True
     assert body["file_downloads_supported"] is True
+    assert status.headers["Cache-Control"] == "no-store"
+    assert body["provider_verified"] is False
+
+    monkeypatch.setenv("ADVISOR_BUILD_ID", "a" * 40)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "dummy-not-a-real-provider-key")
+    status = client.get("/v1/advisor/status")
+    body = status.json()
+    assert body["readiness_checks"]["build_identified"]
+    assert body["server_key_configured"]
+    assert body["build_id"] == "a" * 40
+    assert body["direct_tool_count"] == 47 and body["total_exergy_lab_tools"] == 60
+    assert body["provider_verified"] is False
+    assert "dummy-not-a-real-provider-key" not in status.text
+    assert "/mcp" not in client.get("/openapi.json").json()["paths"]
+    if body["ledger_data"]["verified"]:
+        assert body["ledger_data"]["version"] == "v0.4.3"
+        assert body["ledger_data"]["sha256"] == advisor_release.LEDGER_SHA256
+        assert body["ledger_data"]["records"] == 20_113
+    assert status.status_code == (200 if all(body["readiness_checks"].values()) else 503)
+
+    legacy = TestClient(app, base_url="https://exergy-factor-api.onrender.com")
+    redirect = legacy.get("/v1/advisor/status?probe=1", follow_redirects=False)
+    assert redirect.status_code == 308
+    assert redirect.headers["Location"] == "https://api.exergyfactor.com/v1/advisor/status?probe=1"
+    assert legacy.post("/v1/advisor/chat", follow_redirects=False).status_code == 308
+    assert legacy.get("/v1/health", follow_redirects=False).status_code == 200
+
+
+def test_advisor_workflow_rejects_artifact_paths_direct_and_delegated(tmp_path):
+    reg = AdvisorToolRegistry()
+    artifact = tmp_path / "must-not-exist.json"
+    recipe = {
+        "workflow": "assessment",
+        "inputs": {"technology": "air-source heat pump"},
+    }
+    tool = "imperative_run_workflow"
+    schema = next(
+        item["function"] for item in reg.openai_tools() if item["function"]["name"] == tool
+    )
+    assert "outputs" not in schema["parameters"]["properties"]
+    outputs = {"json": str(artifact)}
+    for arguments in (
+        {"recipe": recipe, "outputs": outputs},
+        {"recipe": {**recipe, "outputs": outputs}},
+    ):
+        direct = reg.execute(tool, arguments)
+        delegated = reg.execute("exergy_lab_invoke", {"tool_name": tool, "arguments": arguments})
+        assert not direct["ok"] and not delegated["ok"]
+        assert (
+            direct["result"]["code"]
+            == delegated["result"]["code"]
+            == "artifact_outputs_not_supported"
+        )
+    assert reg.execute(tool, {"recipe": recipe, "mode": "dry-run"})["ok"]
+    assert not artifact.exists()
+
+
+def test_ledger_readiness_does_not_treat_another_database_as_published(tmp_path):
+    import sqlite3
+
+    from advisor_release import inspect_ledger
+
+    path = tmp_path / "other.sqlite"
+    assert inspect_ledger(path)["available"] is False
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE records (id INTEGER)")
+        conn.execute("INSERT INTO records VALUES (1)")
+    conn.close()
+    data = inspect_ledger(path)
+    assert data["available"] and data["records"] == 1
+    assert data["version"] is None
+    assert data["verified"] is False
 
 
 def test_upgraded_economics_environmental_and_policy_engines():
@@ -533,3 +655,110 @@ def test_scanned_image_pdf_renders_visual_pages_and_supports_high_dpi_zoom():
     assert "data:image" not in str(zoom["result"])
     assert isinstance(zoom["visual_parts"], list)
     assert any(p.get("type") == "image_url" for p in zoom["visual_parts"])
+
+
+def test_stream_advisor_turn_preserves_engine_decision_record(monkeypatch):
+    import asyncio
+    import json
+
+    import advisor_agent
+    import httpx
+
+    policy_args = {
+        "case_id": "retrofit-gate",
+        "title": "Retrofit with unverified relief approval",
+        "case_guardrails": {"noise": True, "relief_approval": None},
+        "worlds": [{"id": "base", "description": "Base case", "probability": 1.0}],
+        "options": [
+            {
+                "id": "hold",
+                "label": "Hold",
+                "upfront_cost_currency": 0.0,
+                "financial_payoff_by_world": {"base": 0.0},
+                "is_safe_fallback": True,
+            },
+            {
+                "id": "retrofit",
+                "label": "Retrofit",
+                "upfront_cost_currency": 50000.0,
+                "financial_payoff_by_world": {"base": 150000.0},
+            },
+        ],
+    }
+    step_payloads = [
+        [
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_pol","function":{"name":"infophys_evaluate_decision_policy","arguments":'
+            + json.dumps(json.dumps(policy_args))
+            + "}}]}}]}",
+            'data: {"choices":[{"finish_reason":"tool_calls","delta":{}}]}',
+            "data: [DONE]",
+        ],
+        [
+            'data: {"choices":[{"delta":{"content":"APPROVED. Proceed and write the check."}}]}',
+            'data: {"choices":[{"finish_reason":"stop","delta":{}}]}',
+            "data: [DONE]",
+        ],
+    ]
+    call_idx = {"n": 0}
+
+    class FakeResp:
+        def __init__(self, lines):
+            self.status_code = 200
+            self._lines = lines
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def aiter_lines(self):
+            for line in self._lines:
+                yield line
+
+    class FakeClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        def stream(self, method, url, headers=None, json=None):
+            lines = step_payloads[call_idx["n"]]
+            call_idx["n"] += 1
+            return FakeResp(lines)
+
+    monkeypatch.setattr(httpx, "AsyncClient", FakeClient)
+
+    async def collect():
+        reg = AdvisorToolRegistry()
+        frames = []
+        async for frame in advisor_agent.stream_advisor_turn(
+            registry=reg,
+            messages=[{"role": "user", "content": "Noise passed. Is the retrofit cleared?"}],
+            api_key="test-key",
+        ):
+            ev = None
+            data = None
+            for line in frame.splitlines():
+                if line.startswith("event: "):
+                    ev = line[7:].strip()
+                elif line.startswith("data: "):
+                    data = json.loads(line[6:])
+            frames.append((ev, data))
+        return frames
+
+    frames = asyncio.run(collect())
+    record_frames = [d for ev, d in frames if ev == "decision_record"]
+    assert len(record_frames) == 1
+    rec = record_frames[0]["record"]
+    assert rec["authorizes_action"] is False
+    assert rec["verdict"] == "do_not_act"
+    delta_text = "".join(d["text"] for ev, d in frames if ev == "delta")
+    assert delta_text.startswith(rec["display"])
+    assert "WAIT: No action recommended" in delta_text
+    assert 'Requirement "relief_approval": unverified' in delta_text
+    assert "Screening only." in delta_text

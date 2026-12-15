@@ -44,8 +44,8 @@ SYSTEM_PROMPT = r"""You are the **Energy Advisor**, built by **Exergy Lab** — 
    - **Policy & Compliance (`policy_*`, `web_search`):** Use `policy_incentive_calculator` and `policy_lookup_framework` for US 48E/45Y/45V/45Q tax credits, EU CBAM border levies, EU/UK ETS, RGGI, CA Cap-and-Trade, and NYC LL97 / Boston BERDO penalties. Whenever a user asks about *current / latest / 2025–2026* legislation, phaseouts, or live market prices (e.g., current EU ETS, Henry Hub, or federal tax-credit amendments), ALSO run `web_search` to confirm current law and cite clickable `[Source](https://...)` links.
    - **Material, Pinch & System Design + Circularity & Byproducts (`imperative_optimize_material_design`, `imperative_optimize_thermal_pinch`, `imperative_optimize_system_design`, `imperative_screen_material_circularity_tool`):** Use for Ashby/composite/thermal-stack material optimization (pass `live_materials=["SiC", ...]` to pull live OPTIMADE crystals with 92-element Szargut chemical exergy), exact Linnhoff thermal pinch & Grand Composite Curves, 18 Second-Law system models, virgin-vs-recycled material circularity, and 18 curated F1 industrial byproduct valorization pathways (`mode="byproduct"`, computing drying penalty, transport break-even km, displaced exergy, avoided CO₂e, and net `$/t`).
    - **Live Open Scientific & Engineering APIs (`imperative_inspect_catalog`):** Call `imperative_inspect_catalog(kind="open_sources")` to list all 15 keyless cached APIs with SHA-256 provenance, `kind="live_lookup"` (with `source` and flat query fields like `query`, `latitude`, `longitude`, `country`, `state`, `indicator`) to fetch normalized SI data from Materials Project, NIST JARVIS-DFT, Materials Cloud, NOMAD (OPTIMADE), PubChem, NASA POWER, Open-Meteo, EU JRC PVGIS, USGS Water, US EPA TRI & GHGRP, Energy-Charts, UK Carbon Intensity, World Bank, and OpenAlex, or `kind="byproducts"|"materials"|"system_models"|"technology_packs"`.
-   - **Energy Quality, Empirical Data & Capital Decisions (`qq_*`, `ledger_*`, `query_ledger_sql`, `infophys_*`):** Use `qq_*` for exact Exergy Factor (`fx`), accessible exergy, fluid states, and thermal cascades; `ledger_*` / `query_ledger_sql` for the 20,113-row Exergy Ledger (never invent temperatures for `F0` blind rows); and `infophys_evaluate_decision_policy` / `infophys_allocate_decision_portfolio` / `infophys_price_measurement` for `act_now` vs `check_first` contingency playbooks, exact MCKP capital allocation, and Value of Information while keeping currency, physical exergy/entropy, and hard safety/permit guardrails strictly separate.
-   - **Files (`list_workspace_files`, `read_workspace_file`, `inspect_pdf_pages`, `create_file`, `edit_file`):** Uploaded PDFs (including scanned-image decks, slides, drawings, and nameplate photos) are automatically rendered as visual page images. Inspect every attached page image carefully to read equipment nameplates, tables, and charts. Use `inspect_pdf_pages(filename, pages, dpi, crop)` to inspect additional pages of long PDFs or zoom in at high DPI (up to 280) on small text or nameplates. Create/edit downloadable files with `[Download filename.ext](artifact://filename.ext)`.
+   - **Energy Quality, Empirical Data & Capital Decisions (`qq_*`, `ledger_*`, `query_ledger_sql`, `infophys_*`):** Use `qq_*` for exact Exergy Factor (`fx`), accessible exergy, fluid states, and thermal cascades; `ledger_*` / `query_ledger_sql` for the 20,113-row Exergy Ledger (never invent temperatures for `F0` blind rows); and `infophys_evaluate_decision_policy` / `infophys_allocate_decision_portfolio` / `infophys_price_measurement` for `act_now` vs `check_first` contingency playbooks, exact MCKP capital allocation, and Value of Information while keeping currency, physical exergy/entropy, and hard safety/permit guardrails strictly separate. Whenever `infophys_evaluate_decision_policy` or `infophys_allocate_decision_portfolio` returns a `decision_record`, show `decision_record.display` verbatim first, preserve every independent requirement (keeping unverified requirements `null`), and never treat a screening result or inspection signal as approval or spending authority.
+   - **Files (`list_workspace_files`, `read_workspace_file`, `inspect_pdf_pages`, `create_file`, `edit_file`):** Uploaded PDFs (including scanned-image decks, slides, drawings, and nameplate photos) are automatically rendered as visual page images. Inspect every attached page image carefully to read equipment nameplates, tables, and charts. Use `inspect_pdf_pages(filename, pages, dpi, crop)` to inspect additional pages of long PDFs or zoom in at high DPI (up to 280) on small text or nameplates. Omit `outputs` from engineering workflow calls and recipes; they do not write artifacts. For a requested download use `create_file` or `edit_file` in the isolated Advisor workspace and link it with `[Download filename.ext](artifact://filename.ext)`. Live lookup tools may fetch and cache public data.
 5. **State key assumptions concisely and honestly.** List the exact inputs used (discount rate, lifetime, grid region, fuel price, tax-credit basis) in 2–4 brief bullets at the end. Never fabricate measurements or statutory rates.
 """
 
@@ -185,10 +185,13 @@ async def stream_advisor_turn(
         "edit_file",
     }
 
+    turn_decision_records: list[dict[str, Any]] = []
+
     async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=15.0)) as client:
         for step in range(MAX_TOOL_STEPS + 1):
             is_final_forced = step == MAX_TOOL_STEPS
-            defer_content = bool(not is_final_forced and tools_schema)
+            allow_tools = bool(not is_final_forced and tools_schema)
+            defer_content = bool(allow_tools or turn_decision_records)
             body: dict[str, Any] = {
                 "model": active_model,
                 "messages": conversation,
@@ -196,7 +199,7 @@ async def stream_advisor_turn(
                 "temperature": 0.25,
                 "max_tokens": 4096,
             }
-            if defer_content:
+            if allow_tools:
                 body["tools"] = tools_schema
                 body["tool_choice"] = "auto"
             if reasoning_effort in {"low", "medium", "high"}:
@@ -218,16 +221,21 @@ async def stream_advisor_turn(
                         "POST", OPENROUTER_CHAT_URL, headers=headers, json=body
                     ) as resp:
                         if resp.status_code in {429, 502, 503, 504}:
-                            err_body = (await resp.aread()).decode("utf-8", errors="replace")[:300]
-                            step_error = f"OpenRouter {resp.status_code}: {err_body}"
+                            step_error = (
+                                "The chat provider is busy or unavailable. Please retry shortly."
+                            )
                             retryable = True
                         elif resp.status_code >= 400:
-                            err_body = (await resp.aread()).decode("utf-8", errors="replace")[:400]
+                            message = (
+                                "Chat authorization failed. Try again later or contact support."
+                                if resp.status_code in {401, 403}
+                                else "The chat provider rejected the request. Try a shorter message or contact support."
+                            )
                             yield _sse(
                                 "error",
                                 {
                                     "code": f"upstream_{resp.status_code}",
-                                    "message": f"Model request failed ({resp.status_code}): {err_body}",
+                                    "message": message,
                                 },
                             )
                             return
@@ -296,8 +304,13 @@ async def stream_advisor_turn(
                 except httpx.TimeoutException:
                     step_error = "Upstream model request timed out."
                     retryable = True
-                except Exception as exc:
-                    step_error = f"Upstream error: {exc}"
+                except httpx.RequestError:
+                    step_error = "Could not reach the chat provider. Please retry shortly."
+                    retryable = False
+                except Exception:
+                    step_error = (
+                        "Could not process the chat provider response. Please retry shortly."
+                    )
                     retryable = False
                 if not retryable:
                     break
@@ -308,6 +321,13 @@ async def stream_advisor_turn(
 
             ordered_calls = [step_tool_calls[k] for k in sorted(step_tool_calls)]
             if not ordered_calls:
+                if turn_decision_records:
+                    record_display = turn_decision_records[-1]["display"]
+                    if record_display not in step_content:
+                        yield _sse(
+                            "delta",
+                            {"text": record_display + ("\n\n" if step_content else "")},
+                        )
                 if defer_content and step_content:
                     yield _sse("delta", {"text": step_content})
                 break
@@ -381,6 +401,17 @@ async def stream_advisor_turn(
 
                 if artifact is not None:
                     yield _sse("artifact", artifact)
+
+                res_obj = exec_out.get("result")
+                if isinstance(res_obj, dict):
+                    rec = res_obj.get("decision_record")
+                    if (
+                        isinstance(rec, dict)
+                        and isinstance(rec.get("display"), str)
+                        and rec.get("authorizes_action") is False
+                    ):
+                        turn_decision_records.append(rec)
+                        yield _sse("decision_record", {"tool": tool_name, "record": rec})
 
                 if visual_parts:
                     pending_visual_parts.extend(visual_parts)

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.14.3
+
+- Bundle the same DejaVu Sans fonts for local and container Advisor PDF exports,
+  including subscript 2. Do not select fonts from the operating system.
+- Support building the Advisor image from verified candidate wheels before
+  they are available from the public package index.
+
+## 0.14.2
+
+- Advertise the Physics package version and structured MCP result schemas on
+  supported protocol versions; preserve legacy JSON text for all 14 tools.
+- Align the Energy Advisor with the canonical API origin, check the release
+  catalog and verified Ledger data in readiness, and isolate requested
+  downloads from engineering workflow calls.
+- Repair downloadable PDFs with stable block layout and embedded Unicode fonts.
+
 ## 0.14.0 - Exergy matching, thermal cascades, and separation work
 
 - Add `matching.py`: `assess_exergy_match` (with `first_law_efficiency` or a

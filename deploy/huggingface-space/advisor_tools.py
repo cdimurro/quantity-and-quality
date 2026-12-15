@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
 from pathlib import Path
 from typing import Any, Callable
 
+from advisor_release import inspect_ledger
 from advisor_standard_tools import fetch_webpage, query_ledger_sql, run_python, web_search
 
 _MAX_RESULT_CHARS = 14_000
@@ -73,12 +73,11 @@ _LAYER_META = {
 
 def _resolve_ledger_db() -> Path:
     env_path = os.environ.get("EXERGY_LEDGER_DB", "").strip()
-    if env_path and Path(env_path).exists():
+    if env_path:
         return Path(env_path)
     candidates = [
         Path(__file__).resolve().parent / "data" / "exergy_ledger.sqlite",
         Path("/home/user/app/data/exergy_ledger.sqlite"),
-        Path("C:/Users/Chris/projects/exergy-ledger/data/published/exergy_ledger.sqlite"),
     ]
     for p in candidates:
         if p.exists():
@@ -94,6 +93,23 @@ def _resolve_ledger_db() -> Path:
     return candidates[0]
 
 
+def _run_mcp_tool(
+    name: str, invoker: Callable[[str, dict[str, Any]], Any], args: dict[str, Any]
+) -> Any:
+    if name == "run_workflow":
+        recipe = args.get("recipe")
+        if "outputs" in args or (isinstance(recipe, dict) and "outputs" in recipe):
+            return {
+                "ok": False,
+                "code": "artifact_outputs_not_supported",
+                "error": (
+                    "Omit outputs from the call and recipe. Use create_file or edit_file "
+                    "in the Advisor workspace for a requested download."
+                ),
+            }
+    return invoker(name, args)
+
+
 def _normalize_schema(schema: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(schema, dict):
         return {"type": "object", "properties": {}}
@@ -107,16 +123,28 @@ def _extract_mcp_result(resp: dict[str, Any]) -> Any:
     if "error" in resp:
         return {"ok": False, "error": resp["error"]}
     res = resp.get("result", {})
-    if isinstance(res, dict) and isinstance(res.get("content"), list):
-        texts = [c.get("text", "") for c in res["content"] if c.get("type") == "text"]
-        joined = "\n".join(t for t in texts if t).strip()
-        if joined:
-            try:
-                parsed = json.loads(joined)
-                if res.get("isError") and isinstance(parsed, dict):
-                    parsed.setdefault("ok", False)
-                return parsed
-            except json.JSONDecodeError:
+    if isinstance(res, dict):
+        structured = res.get("structuredContent")
+        if isinstance(structured, dict):
+            out = dict(structured)
+            if res.get("isError"):
+                out.setdefault("ok", False)
+            return out
+        if isinstance(res.get("content"), list):
+            texts = [c.get("text", "") for c in res["content"] if c.get("type") == "text"]
+            for text in texts:
+                candidate = text.strip()
+                if not candidate:
+                    continue
+                try:
+                    parsed = json.loads(candidate)
+                    if res.get("isError") and isinstance(parsed, dict):
+                        parsed.setdefault("ok", False)
+                    return parsed
+                except json.JSONDecodeError:
+                    continue
+            joined = "\n".join(t for t in texts if t).strip()
+            if joined:
                 return {"ok": not res.get("isError", False), "text": joined}
     return res
 
@@ -247,6 +275,12 @@ class AdvisorToolRegistry:
                     " Each item in streams uses exact keys: "
                     "{name, t_in_c, t_out_c, cp_kw_per_k (or duty_kw), h_film_kw_m2k?}."
                 )
+            parameters = _normalize_schema(spec.get("inputSchema"))
+            if full_name == "imperative_run_workflow":
+                desc = "Run an engineering recipe without artifact outputs. Omit outputs; use Advisor file tools for requested downloads."
+                props = parameters["properties"]
+                parameters["properties"] = {k: v for k, v in props.items() if k != "outputs"}
+                parameters["additionalProperties"] = False
             entry = {
                 "name": full_name,
                 "raw_name": raw_name,
@@ -254,8 +288,8 @@ class AdvisorToolRegistry:
                 "layer_badge": _LAYER_META[prefix][0],
                 "layer_label": _LAYER_META[prefix][1],
                 "description": desc,
-                "parameters": _normalize_schema(spec.get("inputSchema")),
-                "handler": lambda args, _n=raw_name, _inv=invoker: _inv(_n, args),
+                "parameters": parameters,
+                "handler": lambda args, _n=raw_name, _inv=invoker: _run_mcp_tool(_n, _inv, args),
             }
             self._all_mcp[full_name] = entry
             if raw_name in allow:
@@ -901,24 +935,20 @@ class AdvisorToolRegistry:
         }
 
     def ledger_record_count(self) -> int:
-        if not self.ledger_db_path.exists():
-            return 0
-        try:
-            conn = sqlite3.connect(self.ledger_db_path.resolve().as_uri() + "?mode=ro", uri=True)
-            try:
-                return int(conn.execute("SELECT COUNT(*) FROM records").fetchone()[0])
-            finally:
-                conn.close()
-        except Exception:
-            return 0
+        return inspect_ledger(self.ledger_db_path)["records"]
 
     def public_catalog(self) -> dict[str, Any]:
+        ledger = inspect_ledger(self.ledger_db_path)
         return {
             "direct_tool_count": len(self._direct_tools),
             "total_exergy_lab_tools": len(self._all_mcp),
-            "ledger_db_available": self.ledger_db_path.exists(),
-            "ledger_records": self.ledger_record_count(),
-            "layers": self.layer_status,
+            "ledger_db_available": ledger["available"],
+            "ledger_records": ledger["records"],
+            "ledger_data": ledger,
+            "layers": {
+                name: {key: value for key, value in layer.items() if key != "error"}
+                for name, layer in self.layer_status.items()
+            },
             "tools": [
                 {
                     "name": e["name"],

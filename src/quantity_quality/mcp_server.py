@@ -2,8 +2,8 @@
 
 The server calls the installed deterministic library directly over MCP stdio.
 It does not call the hosted HTTP API and therefore needs no API key, account,
-or network connection. It speaks the shared zero-dependency stdlib kit when the
-Exergy Lab monorepo is importable and the bundled inline fallback otherwise.
+or network connection. Its wire contract is identical in an isolated install
+and in a workspace containing the other Exergy Lab packages.
 """
 
 from __future__ import annotations
@@ -11,11 +11,9 @@ from __future__ import annotations
 import argparse
 from typing import Any, Optional, Sequence
 
-try:  # monorepo / editable install: one shared zero-dependency kit
-    from exergy_analyst.mcp_kit import Server
-except ImportError:  # pragma: no cover - standalone install outside the monorepo
-    from ._mcp_fallback import Server
-
+from . import __version__
+from ._mcp_fallback import Server
+from ._mcp_outputs import OUTPUT_SCHEMAS
 from .accounting import account_energy_chain
 from .api import cooling as _cooling
 from .api import report as _report
@@ -26,9 +24,47 @@ from .matching import minimum_separation_work_mwh_per_t as _minimum_separation_w
 from .matching import thermal_cascade_match as _thermal_cascade_match
 from .reference import filter_reference_examples, get_reference_example
 from .registry import registry_as_dict
+from .schema import load_stream_request_schema
 from .streams import calculate_stream as _calculate_stream
 from .streams import stream_capabilities as _stream_capabilities
 from .tiers import tiers_as_dict
+
+
+def _stream_tool_input_schema() -> dict[str, Any]:
+    canonical = load_stream_request_schema()
+    fields = (
+        "stream_type",
+        "quantity",
+        "unit",
+        "output_unit",
+        "mass",
+        "mass_unit",
+        "fluid",
+        "temperature_c",
+        "pressure_pa",
+        "vapor_quality",
+        "inlet_temperature_c",
+        "inlet_pressure_pa",
+        "inlet_vapor_quality",
+        "outlet_temperature_c",
+        "outlet_pressure_pa",
+        "outlet_vapor_quality",
+        "reference_temperature_c",
+        "reference_pressure_pa",
+        "reported_energy_basis",
+    )
+    return {
+        "type": "object",
+        "additionalProperties": False,
+        "required": ["request"],
+        "properties": {
+            "request": {
+                "type": "object",
+                "properties": {field: canonical["properties"][field] for field in fields},
+                "description": "Use flat, stream-specific fields; see capabilities for other inputs.",
+            },
+        },
+    }
 
 
 def create_mcp_server(
@@ -39,11 +75,12 @@ def create_mcp_server(
 ) -> Server:
     """Build the MCP server and register the public, keyless calculation tools."""
 
-    # The shared kit speaks stdio only. The HTTP options stay accepted so
+    # The HTTP options stay accepted so
     # existing host configuration keeps importing and constructing the server.
     _ = streamable_http_path, stateless_http, host
     server = Server(
         "Quantity and Quality",
+        version=__version__,
         instructions=(
             "Calculate energy quantity, Exergy Factor, accessible exergy, and "
             "Applied Exergy. This local server calls the deterministic Python "
@@ -51,19 +88,38 @@ def create_mcp_server(
         ),
     )
 
-    @server.tool()
-    def calculate_stream(request: dict[str, Any]) -> dict[str, Any]:
-        """Calculate one physical energy stream from a stream request object."""
+    def tool(handler, **metadata):
+        return server.tool(
+            handler,
+            output_schema=OUTPUT_SCHEMAS[handler.__name__],
+            annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
+            **metadata,
+        )
 
+    def calculate_stream(request: dict[str, Any]) -> dict[str, Any]:
         return _calculate_stream(request).as_dict()
 
-    @server.tool()
+    tool(
+        calculate_stream,
+        input_schema=_stream_tool_input_schema(),
+        description=(
+            "Calculate energy and accessible exergy for a physical stream. For steam "
+            "condensing or changing state, set request.stream_type='fluid', fluid='Water', "
+            "mass in kg, and flat inlet_* and outlet_* state fields. For saturated states, "
+            "give each state's absolute pressure in Pa (1 bar = 100000 Pa) and vapor quality "
+            "(1 for saturated vapor, 0 for saturated liquid), not a nested state object. "
+            "Set reported_energy_basis='enthalpy_change' for heat released, output_unit='kWh' "
+            "for kWh, and reference_temperature_c for the environment."
+        ),
+    )
+
+    @tool
     def account_energy(request: dict[str, Any]) -> dict[str, Any]:
         """Account primary/secondary/final/useful energy and Applied Exergy."""
 
         return account_energy_chain(request).as_dict()
 
-    @server.tool()
+    @tool
     def report_energy(
         quantity: float,
         unit: str,
@@ -85,7 +141,7 @@ def create_mcp_server(
             label=label,
         ).as_dict()
 
-    @server.tool()
+    @tool
     def thermal_exergy(
         quantity: float,
         source_c: float,
@@ -96,7 +152,7 @@ def create_mcp_server(
 
         return _thermal(quantity=quantity, unit=unit, source_c=source_c, sink_c=sink_c).as_dict()
 
-    @server.tool()
+    @tool
     def cooling_exergy(
         quantity: float,
         cold_service_c: float,
@@ -112,13 +168,13 @@ def create_mcp_server(
             ambient_sink_c=ambient_sink_c,
         ).as_dict()
 
-    @server.tool()
+    @tool
     def capabilities() -> dict[str, Any]:
         """List supported stream types and their calculation capabilities."""
 
         return _stream_capabilities()
 
-    @server.tool()
+    @tool
     def assess_exergy_match(
         source_fx: float,
         demand_fx: float,
@@ -140,7 +196,7 @@ def create_mcp_server(
             unit=unit,
         ).as_dict()
 
-    @server.tool()
+    @tool
     def thermal_cascade_match(
         source_temp_c: float,
         demands: list[list[float]],
@@ -156,7 +212,7 @@ def create_mcp_server(
             unit=unit,
         ).as_dict()
 
-    @server.tool()
+    @tool
     def minimum_separation_work(
         target_mole_fraction: float,
         molar_mass_g_per_mol: float,
@@ -175,7 +231,7 @@ def create_mcp_server(
             "unit": "MWh_ex/t",
         }
 
-    @server.tool()
+    @tool
     def circularity_exergy_advantage(
         virgin_mole_fraction: float,
         secondary_mole_fraction: float,
@@ -195,19 +251,19 @@ def create_mcp_server(
             sink_c=sink_c,
         ).as_dict()
 
-    @server.tool()
+    @tool
     def registry() -> list[dict[str, Any]]:
         """List the typed carrier suffix registry."""
 
         return registry_as_dict()
 
-    @server.tool()
+    @tool
     def tiers() -> list[dict[str, Any]]:
         """List Exergy Factor fidelity tiers."""
 
         return tiers_as_dict()
 
-    @server.tool()
+    @tool
     def reference_examples(
         category: Optional[str] = None,
         text: Optional[str] = None,
@@ -216,7 +272,7 @@ def create_mcp_server(
 
         return filter_reference_examples(category=category, text=text)
 
-    @server.tool()
+    @tool
     def reference_example(reference_id: str) -> dict[str, Any]:
         """Return one bundled reference example by stable identifier."""
 

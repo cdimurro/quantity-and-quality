@@ -1,13 +1,19 @@
 """Production wrapper for the public Exergy Factor API & Energy Advisor deployment."""
 
 import os
+from urllib.parse import quote
 
 # quantity-and-quality >=0.14 uses a stdio-only MCP server without streamable_http_app.
 os.environ["QQ_MCP_HTTP_ENABLED"] = "0"
 
+from advisor_release import CANONICAL_API_ORIGIN
 from advisor_router import router as advisor_router
+from fastapi import Request
+from fastapi.responses import RedirectResponse
 
 from quantity_quality.api_server import app
+
+_LEGACY_API_HOST = "exergy-factor-api.onrender.com"
 
 _DISABLED_PUBLIC_BETA_PATHS = {
     "/health",
@@ -41,6 +47,16 @@ app.router.routes = [
 ]
 
 app.include_router(advisor_router)
+
+
+@app.middleware("http")
+async def canonical_api_host(request: Request, call_next):
+    if request.url.hostname == _LEGACY_API_HOST and request.url.path != "/v1/health":
+        query = "?" + request.url.query if request.url.query else ""
+        raw_path = request.scope.get("raw_path")
+        path = raw_path.decode("ascii") if raw_path else quote(request.url.path)
+        return RedirectResponse(CANONICAL_API_ORIGIN + path + query, status_code=308)
+    return await call_next(request)
 
 
 @app.get("/", include_in_schema=False)

@@ -9,8 +9,10 @@ from collections import defaultdict, deque
 from typing import Any, Literal
 
 from advisor_agent import DEFAULT_MODEL, PUBLIC_MODEL_LABEL, stream_advisor_turn
+from advisor_file_tools import MAX_FILE_BYTES
+from advisor_release import inspect_release
 from advisor_tools import AdvisorToolRegistry
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Header, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -63,6 +65,14 @@ class AdvisorChatRequest(BaseModel):
     reasoning_effort: Literal["low", "medium", "high"] | None = None
 
 
+def _attachment_base64_size(value: str | None) -> int:
+    encoded = (value or "").strip()
+    if encoded.lower().startswith("data:") and "," in encoded:
+        encoded = encoded.split(",", 1)[1]
+    encoded = "".join(encoded.split())
+    return len(encoded.rstrip("=")) * 3 // 4
+
+
 def _client_ip(request: Request) -> str:
     xff = request.headers.get("x-forwarded-for", "").strip()
     if xff:
@@ -88,22 +98,26 @@ def _check_rate_limit(ip: str, is_byok: bool) -> None:
         if len(q) >= per_hr:
             raise HTTPException(
                 status_code=429,
-                detail=f"Hourly limit reached ({per_hr} requests/hour). Add your own OpenRouter API key in Settings for higher limits.",
+                detail=f"Hourly limit reached ({per_hr} requests/hour). Please try again later.",
             )
         q.append(now)
 
 
 @router.get("/status")
-def advisor_status() -> dict[str, Any]:
+def advisor_status(response: Response) -> dict[str, Any]:
     reg = get_registry()
     has_server_key = bool(os.environ.get("OPENROUTER_API_KEY", "").strip())
+    catalog = reg.public_catalog()
+    readiness = inspect_release(catalog, has_server_key)
+    response.status_code = 200 if readiness["ok"] else 503
+    response.headers["Cache-Control"] = "no-store"
     return {
-        "ok": True,
         "service": "exergy-factor-energy-advisor",
         "model": PUBLIC_MODEL_LABEL,
         "available_models": [PUBLIC_MODEL_LABEL],
         "server_key_configured": has_server_key,
         "byok_supported": True,
+        "browser_uses_server_key": True,
         "file_uploads_supported": True,
         "scanned_pdf_vision_supported": True,
         "file_downloads_supported": True,
@@ -113,7 +127,14 @@ def advisor_status() -> dict[str, Any]:
             "byok_per_minute": BYOK_RATE_PER_MIN,
             "byok_per_hour": BYOK_RATE_PER_HOUR,
         },
-        **reg.public_catalog(),
+        "attachment_limits": {
+            "max_attachment_files": 8,
+            "max_workspace_files": 16,
+            "max_file_bytes": MAX_FILE_BYTES,
+            "max_total_base64_chars": MAX_TOTAL_ATTACHMENT_B64_CHARS,
+        },
+        **catalog,
+        **readiness,
     }
 
 
@@ -130,19 +151,23 @@ async def advisor_chat(
     byok = (bearer or x_openrouter_key or "").strip()
     server_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
     api_key = byok or server_key
-    if not api_key:
-        raise HTTPException(
-            status_code=503,
-            detail="No OpenRouter API key is configured on this server yet. Add your own OpenRouter key in Settings to chat immediately.",
-        )
-
     total_b64 = sum(
         len(a.content_base64 or "") for a in [*payload.attachments, *payload.workspace_files]
     )
     if total_b64 > MAX_TOTAL_ATTACHMENT_B64_CHARS:
         raise HTTPException(
             status_code=413,
-            detail="Combined attachment size exceeds the 20 MB request limit. Remove or compress large files.",
+            detail="Combined attachments and workspace files exceed the upload limit. Remove or compress large files.",
+        )
+    if any(
+        _attachment_base64_size(a.content_base64) > MAX_FILE_BYTES
+        for a in [*payload.attachments, *payload.workspace_files]
+    ):
+        raise HTTPException(status_code=413, detail="An attachment exceeds the 10 MiB file limit.")
+    if not api_key:
+        raise HTTPException(
+            status_code=503,
+            detail="Energy Advisor chat is temporarily unavailable. Please try again later.",
         )
 
     is_byok = bool(byok)

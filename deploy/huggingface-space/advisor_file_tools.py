@@ -14,6 +14,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from advisor_pdf_export import render_pdf
 from advisor_pdf_vision import (
     MAX_AUTO_VISUAL_PAGES_PER_PDF,
     analyze_pdf_document,
@@ -377,44 +378,6 @@ def _build_docx_bytes(content: str) -> bytes:
     return buf.getvalue()
 
 
-def _build_pdf_bytes(content: str) -> bytes:
-    try:
-        from fpdf import FPDF
-
-        pdf = FPDF()
-        pdf.set_auto_page_break(auto=True, margin=15)
-        pdf.add_page()
-        pdf.set_font("Helvetica", size=11)
-        safe = content.encode("latin-1", errors="replace").decode("latin-1")
-        for line in safe.splitlines():
-            if line.startswith("# "):
-                pdf.set_font("Helvetica", "B", 15)
-                pdf.multi_cell(0, 8, line[2:].strip())
-                pdf.set_font("Helvetica", size=11)
-            elif line.startswith("## "):
-                pdf.set_font("Helvetica", "B", 12)
-                pdf.multi_cell(0, 7, line[3:].strip())
-                pdf.set_font("Helvetica", size=11)
-            else:
-                pdf.multi_cell(0, 6, line if line.strip() else " ")
-        return bytes(pdf.output())
-    except ImportError:
-        from reportlab.lib.pagesizes import letter
-        from reportlab.pdfgen import canvas
-
-        buf = io.BytesIO()
-        c = canvas.Canvas(buf, pagesize=letter)
-        y = 750
-        for line in content.splitlines():
-            if y < 50:
-                c.showPage()
-                y = 750
-            c.drawString(50, y, line[:105])
-            y -= 15
-        c.save()
-        return buf.getvalue()
-
-
 class TurnWorkspace:
     """Isolated per-request workspace for reading uploaded files and creating downloadable files."""
 
@@ -511,7 +474,7 @@ class TurnWorkspace:
             elif ext == ".docx":
                 raw = _build_docx_bytes(body)
             elif ext == ".pdf":
-                raw = _build_pdf_bytes(body)
+                raw = render_pdf(body)
             else:
                 raw = body.encode("utf-8")
         except Exception as exc:

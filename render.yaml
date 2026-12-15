@@ -17,4 +17,8 @@ services:
       - key: QQ_API_CORS_ORIGINS
         value: https://exergyfactor.com,https://www.exergyfactor.com
       - key: QQ_MCP_HTTP_ENABLED
-        value: "1"
+        value: "0"
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: ADVISOR_BUILD_ID
+        sync: false
