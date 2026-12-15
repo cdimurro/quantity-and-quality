@@ -4,14 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantity-and-quality"
-version = "0.14.0"
+version = "0.14.1"
 description = "Calculate stream quantity, Exergy Factor, accessible exergy, and Applied Exergy at end use."
 readme = "README.md"
 requires-python = ">=3.9"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
-  { name = "Christopher DiMurro", email = "chrisdimurro@gmail.com" }
+  { name = "Exergy Lab" }
 ]
 keywords = ["energy", "exergy", "thermodynamics", "energy reporting", "measurement"]
 classifiers = [

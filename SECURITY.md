@@ -8,8 +8,8 @@ to the newest patch release before reporting an issue.
 ## Reporting a vulnerability
 
 Please do not open a public issue for a vulnerability that could expose API keys,
-personal data, or systems running the optional HTTP service. Email
-`chrisdimurro@gmail.com` with:
+personal data, or systems running the optional HTTP service. Report it privately via GitHub Security Advisories
+(`https://github.com/cdimurro/quantity-and-quality/security/advisories/new`) with:
 
 - the affected version and component;
 - reproduction steps or a proof of concept;

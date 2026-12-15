@@ -374,9 +374,8 @@ def create_app() -> FastAPI:
         ),
         terms_of_service="https://exergyfactor.com/terms.html",
         contact={
-            "name": "Exergy Factor",
+            "name": "Exergy Lab",
             "url": "https://exergyfactor.com",
-            "email": "chrisdimurro@gmail.com",
         },
         license_info={
             "name": "MIT",
