@@ -241,7 +241,7 @@ def test_public_exports():
     ):
         assert name in qq.__all__
         assert hasattr(qq, name)
-    assert qq.__version__ == "0.14.4rc1"
+    assert qq.__version__ == "0.14.4"
 
 
 def test_cli_match_json(capsys):
