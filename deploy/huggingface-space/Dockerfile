@@ -17,10 +17,10 @@ WORKDIR /home/user/app
 
 RUN python -m pip install --no-cache-dir --upgrade pip \
     && python -m pip install --no-cache-dir \
-      "quantity-and-quality[api,mcp,fluids]==0.14.0" \
-      "exergy-ledger==0.4.1" \
-      "exergy-imperative==0.8.0" \
-      "information-physics==0.1.0" \
+      "quantity-and-quality[api,mcp,fluids]==0.14.1" \
+      "exergy-ledger==0.4.3" \
+      "exergy-imperative==0.11.0" \
+      "information-physics==0.2.1" \
       "httpx>=0.27.0" \
       "pypdf>=5.0.0" \
       "pypdfium2>=4.30.0" \

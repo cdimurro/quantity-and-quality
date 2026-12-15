@@ -36,21 +36,26 @@ _DIRECT_TOOL_ALLOWLIST: dict[str, set[str]] = {
     },
     "imperative": {
         "optimize_exergy_matching_tool",
+        "optimize_material_design",
+        "optimize_thermal_pinch",
+        "optimize_system_design",
         "evaluate_project_economics",
         "assess_process",
         "screen_impacts",
         "estimate_public_health_benefits",
         "screen_material_circularity_tool",
         "assess_biosphere_impact_tool",
-        "search_capabilities",
-        "describe_workflow",
+        "screen_restoration_option_tool",
+        "evaluate_stranded_asset_tool",
+        "inspect_catalog",
         "run_workflow",
     },
     "infophys": {
+        "evaluate_decision_policy",
+        "allocate_decision_portfolio",
         "price_measurement",
-        "value_of_exergy_information",
-        "build_real_value_account",
         "rank_measurement_portfolio",
+        "build_real_value_account",
     },
 }
 
@@ -164,6 +169,29 @@ def _summarize_result(name: str, result: Any) -> str:
             return f"Exergy destroyed: {round(float(result['exergy_destroyed_mwh']), 3)} MWh_ex"
         if "exergy_destroyed" in result and result["exergy_destroyed"] is not None:
             return f"Exergy destroyed: {round(float(result['exergy_destroyed']), 3)} {result.get('unit', 'MWh')}_ex"
+        if "verdict" in result and result["verdict"]:
+            return f"Decision verdict: {result['verdict']}"
+        if "net_exergy_saved_mwh_ex_per_t" in result and "waste_name" in result:
+            return (
+                f"{result['waste_name']}: {round(float(result['net_exergy_saved_mwh_ex_per_t']), 2)} "
+                f"MWh_ex/t saved (${round(float(result.get('net_economic_value_usd_per_t', 0.0)), 1)}/t)"
+            )
+        if (
+            "sources" in result
+            and isinstance(result["sources"], list)
+            and result.get("kind") == "open_sources"
+        ):
+            return f"Listed {len(result['sources'])} open scientific source(s)"
+        if (
+            "pathways" in result
+            and isinstance(result["pathways"], list)
+            and result.get("kind") == "byproducts"
+        ):
+            return f"Listed {len(result['pathways'])} byproduct valorization pathway(s)"
+        if "pinch_temp_c" in result and result["pinch_temp_c"] is not None:
+            return f"Pinch at {round(float(result['pinch_temp_c']), 1)} °C"
+        if "source" in result and "provenance" in result:
+            return f"Fetched live data from {result['source']}"
         if "ranked_candidates" in result and isinstance(result["ranked_candidates"], list):
             top = (
                 result["ranked_candidates"][0].get("name", "")
@@ -213,6 +241,11 @@ class AdvisorToolRegistry:
                     "{name, carrier, source_fx, first_law_efficiency?, cop?, "
                     "emission_factor_tco2e_per_mwh?, unit_cost_usd_per_mwh?, notes?}. "
                     "Omit candidates to run the built-in screening pool."
+                )
+            elif full_name == "imperative_optimize_thermal_pinch":
+                desc += (
+                    " Each item in streams uses exact keys: "
+                    "{name, t_in_c, t_out_c, cp_kw_per_k (or duty_kw), h_film_kw_m2k?}."
                 )
             entry = {
                 "name": full_name,
@@ -765,7 +798,7 @@ class AdvisorToolRegistry:
         )
         self._register_direct(
             "exergy_lab_list_tools",
-            "List all 65+ available Exergy Lab tools across quantity-and-quality, exergy-ledger, exergy-imperative, and information-physics (including specialized tools not directly pinned).",
+            "List all 60 available Exergy Lab tools across quantity-and-quality (14), exergy-ledger (18), exergy-imperative (18), and information-physics (10) (including specialized tools not directly pinned).",
             {
                 "type": "object",
                 "properties": {
@@ -779,7 +812,7 @@ class AdvisorToolRegistry:
         )
         self._register_direct(
             "exergy_lab_invoke",
-            "Invoke any tool returned by exergy_lab_list_tools by its full namespaced name (e.g. qq_minimum_separation_work, ledger_get_chain_view, imperative_technology_packs, infophys_run_worked_example).",
+            "Invoke any tool returned by exergy_lab_list_tools by its full namespaced name (e.g. qq_minimum_separation_work, ledger_get_chain_view, imperative_analyze_material_balance, infophys_evaluate_resource_bounded_identifiability).",
             {
                 "type": "object",
                 "properties": {

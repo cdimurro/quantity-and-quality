@@ -97,8 +97,12 @@ def test_file_workspace_upload_create_and_edit():
 def test_tool_registry_all_four_exergy_lab_layers():
     reg = AdvisorToolRegistry()
     catalog = reg.public_catalog()
-    assert catalog["direct_tool_count"] >= 30
-    assert catalog["total_exergy_lab_tools"] >= 60
+    assert catalog["direct_tool_count"] >= 35
+    assert catalog["total_exergy_lab_tools"] == 60
+    assert catalog["layers"]["qq"]["tool_count"] == 14
+    assert catalog["layers"]["ledger"]["tool_count"] == 18
+    assert catalog["layers"]["imperative"]["tool_count"] == 18
+    assert catalog["layers"]["infophys"]["tool_count"] == 10
     for layer in ("qq", "ledger", "imperative", "infophys", "standard"):
         assert catalog["layers"][layer]["available"] is True
 
@@ -121,10 +125,80 @@ def test_tool_registry_all_four_exergy_lab_layers():
     )
     assert opt["ok"] is True
 
-    examples = reg.execute(
-        "exergy_lab_invoke", {"tool_name": "infophys_list_worked_examples", "arguments": {}}
+    open_srcs = reg.execute("imperative_inspect_catalog", {"kind": "open_sources"})
+    assert open_srcs["ok"] is True
+    assert len(open_srcs["result"]["sources"]) == 15
+
+    byproducts = reg.execute("imperative_inspect_catalog", {"kind": "byproducts"})
+    assert byproducts["ok"] is True
+    assert len(byproducts["result"]["pathways"]) == 18
+
+    ggbfs = reg.execute(
+        "imperative_screen_material_circularity_tool",
+        {"mode": "byproduct", "pathway_id": "ggbfs_slag_cement", "mass_tonnes": 1000.0},
     )
-    assert examples["ok"] is True
+    assert ggbfs["ok"] is True
+    assert ggbfs["result"]["thermodynamically_favorable"] is True
+
+    mat = reg.execute(
+        "imperative_optimize_material_design",
+        {"mode": "selection", "objective": "stiff_beam"},
+    )
+    assert mat["ok"] is True
+
+    pinch = reg.execute(
+        "imperative_optimize_thermal_pinch",
+        {
+            "streams": [
+                {"name": "H1", "t_in_c": 180.0, "t_out_c": 60.0, "cp_kw_per_k": 3.0},
+                {"name": "C1", "t_in_c": 40.0, "t_out_c": 160.0, "cp_kw_per_k": 2.5},
+            ],
+            "delta_t_min_c": 10.0,
+        },
+    )
+    assert pinch["ok"] is True
+
+    policy = reg.execute(
+        "infophys_evaluate_decision_policy",
+        {
+            "case_id": "advisor-smoke",
+            "title": "Heat pump retrofit",
+            "worlds": [
+                {"id": "low_t", "description": "80 C header", "probability": 0.6},
+                {"id": "high_t", "description": "140 C header", "probability": 0.4},
+            ],
+            "options": [
+                {
+                    "id": "keep",
+                    "label": "Keep boiler",
+                    "upfront_cost_currency": 0.0,
+                    "financial_payoff_by_world": {"low_t": 0.0, "high_t": 0.0},
+                    "is_safe_fallback": True,
+                },
+                {
+                    "id": "hp",
+                    "label": "Heat pump",
+                    "upfront_cost_currency": 100000.0,
+                    "financial_payoff_by_world": {"low_t": 220000.0, "high_t": 40000.0},
+                },
+            ],
+        },
+    )
+    assert policy["ok"] is True
+    assert policy["result"]["verdict"] in {"act_now", "check_first", "do_not_act"}
+
+    invoked = reg.execute(
+        "exergy_lab_invoke",
+        {
+            "tool_name": "qq_minimum_separation_work",
+            "arguments": {
+                "target_mole_fraction": 0.005,
+                "molar_mass_g_per_mol": 63.546,
+                "sink_c": 20.0,
+            },
+        },
+    )
+    assert invoked["ok"] is True
 
 
 def test_fastapi_routes_and_status():
