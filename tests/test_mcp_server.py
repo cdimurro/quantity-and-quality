@@ -157,7 +157,7 @@ def test_every_tool_has_a_valid_structured_output_and_legacy_text(protocol):
     server = create_mcp_server()
     legacy = create_mcp_server()
     init = _rpc(server, "initialize", {"protocolVersion": protocol})
-    assert init["serverInfo"]["version"] == __version__ == "0.14.4"
+    assert init["serverInfo"]["version"] == __version__ == "0.14.5"
     assert init["protocolVersion"] == protocol
     assert not any("outputSchema" in t for t in _rpc(legacy, "tools/list")["tools"])
 
@@ -165,7 +165,12 @@ def test_every_tool_has_a_valid_structured_output_and_legacy_text(protocol):
     assert {tool["name"] for tool in tools} == FIXTURES.keys()
     for tool in tools:
         name = tool["name"]
-        assert tool["annotations"]["readOnlyHint"] is True
+        assert tool["annotations"] == {
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        }
         Draft202012Validator.check_schema(tool["inputSchema"])
         Draft202012Validator.check_schema(tool["outputSchema"])
         validator = Draft202012Validator(tool["outputSchema"])

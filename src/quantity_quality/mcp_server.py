@@ -92,7 +92,12 @@ def create_mcp_server(
         return server.tool(
             handler,
             output_schema=OUTPUT_SCHEMAS[handler.__name__],
-            annotations={"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False},
+            annotations={
+                "readOnlyHint": True,
+                "destructiveHint": False,
+                "idempotentHint": True,
+                "openWorldHint": False,
+            },
             **metadata,
         )
 

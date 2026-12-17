@@ -323,6 +323,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     mcp_server = subparsers.add_parser(
         "mcp-server",
+        aliases=("mcp",),
         help="Run the local keyless Model Context Protocol server.",
     )
     mcp_server.add_argument(

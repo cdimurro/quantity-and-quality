@@ -8,16 +8,24 @@
     "source": "github"
   },
   "websiteUrl": "https://exergyfactor.com",
-  "version": "0.14.4",
+  "version": "0.14.5",
   "packages": [
     {
       "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
       "identifier": "quantity-and-quality",
-      "version": "0.14.4",
+      "version": "0.14.5",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp",
+          "description": "Run the stdio JSON-RPC MCP server."
+        }
+      ]
     }
   ]
 }

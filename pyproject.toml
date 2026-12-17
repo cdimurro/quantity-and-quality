@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "quantity-and-quality"
-version = "0.14.4"
+version = "0.14.5"
 description = "Calculate stream quantity, Exergy Factor, accessible exergy, and Applied Exergy at end use."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [
   { name = "Exergy Lab" }
 ]
-keywords = ["energy", "exergy", "thermodynamics", "energy reporting", "measurement"]
+keywords = ["energy", "exergy", "thermodynamics", "energy reporting", "measurement", "mcp", "ai-agents"]
 classifiers = [
   "Development Status :: 4 - Beta",
   "Intended Audience :: Science/Research",
@@ -47,6 +47,7 @@ dev = ["pytest>=8.0", "pytest-cov>=5.0", "build>=1.2", "twine>=5.0", "ruff>=0.12
 all = ["pandas>=2.0", "openpyxl>=3.1", "xlrd>=2.0", "PyYAML>=6.0", "fastapi>=0.115", "uvicorn[standard]>=0.30", "CoolProp>=8.0,<9"]
 
 [project.scripts]
+quantity-and-quality = "quantity_quality.cli:main"
 quantity-quality = "quantity_quality.cli:main"
 quantity-quality-mcp = "quantity_quality.mcp_server:main"
 

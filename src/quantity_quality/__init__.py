@@ -1,6 +1,6 @@
 """Quantity plus Exergy Factor reporting helpers."""
 
-__version__ = "0.14.4"
+__version__ = "0.14.5"
 
 from .accounting import (
     ENERGY_ACCOUNTING_METHODS,

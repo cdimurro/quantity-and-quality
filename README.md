@@ -4,6 +4,8 @@
 [![PyPI](https://img.shields.io/pypi/v/quantity-and-quality.svg)](https://pypi.org/project/quantity-and-quality/)
 [![Python](https://img.shields.io/pypi/pyversions/quantity-and-quality.svg)](https://pypi.org/project/quantity-and-quality/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![MCP Registry](https://img.shields.io/badge/MCP_Registry-io.github.cdimurro%2Fquantity--and--quality-blue)](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.cdimurro%2Fquantity-and-quality)
+[![M8ven Score](https://m8ven.ai/badge/mcp/cdimurro/quantity-and-quality)](https://m8ven.ai/mcp/cdimurro/quantity-and-quality?s=readme)
 
 A small Python library and CLI for calculating and reporting the **energy
 quantity**, **Exergy Factor**, and **accessible exergy** of individual energy
