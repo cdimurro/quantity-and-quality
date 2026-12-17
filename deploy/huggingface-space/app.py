@@ -51,7 +51,11 @@ app.include_router(advisor_router)
 
 @app.middleware("http")
 async def canonical_api_host(request: Request, call_next):
-    if request.url.hostname == _LEGACY_API_HOST and request.url.path != "/v1/health":
+    if (
+        request.url.hostname == _LEGACY_API_HOST
+        and request.url.path != "/v1/health"
+        and request.method != "OPTIONS"
+    ):
         query = "?" + request.url.query if request.url.query else ""
         raw_path = request.scope.get("raw_path")
         path = raw_path.decode("ascii") if raw_path else quote(request.url.path)

@@ -31,7 +31,7 @@ BYOK_RATE_PER_HOUR = int(os.environ.get("ADVISOR_BYOK_RATE_PER_HOUR", "150"))
 MAX_TOTAL_ATTACHMENT_B64_CHARS = 28_000_000
 
 ALLOWED_MODELS = {
-    "meta/muse-ember-1.1:free",
+    "meta/muse-ember-1.1",
     "meta/muse-ember",
     "meta/muse-spark-open",
 }

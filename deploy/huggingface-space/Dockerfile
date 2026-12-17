@@ -16,7 +16,7 @@ ENV HOME=/home/user \
     QQ_MCP_HTTP_ENABLED=0 \
     EXERGY_LEDGER_DB=/home/user/app/data/exergy_ledger.sqlite \
     ADVISOR_BUILD_ID=${ADVISOR_BUILD_ID} \
-    ADVISOR_MODEL=meta/muse-ember-1.1:free
+    ADVISOR_MODEL=meta/muse-ember-1.1
 
 WORKDIR /home/user/app
 

@@ -14,7 +14,7 @@ from advisor_file_tools import MAX_PROMPT_EXTRACT_CHARS, TurnWorkspace
 from advisor_tools import AdvisorToolRegistry
 
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = os.environ.get("ADVISOR_MODEL", "meta/muse-ember-1.1:free")
+DEFAULT_MODEL = os.environ.get("ADVISOR_MODEL", "meta/muse-ember-1.1")
 PUBLIC_MODEL_LABEL = "energy-advisor"
 FALLBACK_MODELS = [
     m.strip()
@@ -220,7 +220,7 @@ async def stream_advisor_turn(
                     async with client.stream(
                         "POST", OPENROUTER_CHAT_URL, headers=headers, json=body
                     ) as resp:
-                        if resp.status_code in {429, 502, 503, 504}:
+                        if resp.status_code in {404, 429, 502, 503, 504}:
                             step_error = (
                                 "The chat provider is busy or unavailable. Please retry shortly."
                             )
