@@ -63,8 +63,8 @@ tool-backed browser turn, attachment/download and actionable provider error.
 Do not infer chat acceptance from a 200 status or a successful mocked turn.
 
 For an unpublished release candidate, build with BuildKit and
-`--build-arg ADVISOR_LOCAL_WHEELS=1` after placing the four verified server
-wheels in `wheelhouse/` under this Docker build context. The four exact wheel
+`--build-arg ADVISOR_LOCAL_WHEELS=1` after placing the five verified server
+wheels in `wheelhouse/` under this Docker build context. The five exact wheel
 files are required; only their dependencies are installed from the index.
 Leave the flag off only when the exact pins are available in the intended
 index. The loaded Ledger SQLite is pinned and verified in both build modes.

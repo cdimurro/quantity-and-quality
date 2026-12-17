@@ -26,13 +26,15 @@ RUN --mount=type=bind,target=/release \
         /release/wheelhouse/quantity_and_quality-0.14.4-py3-none-any.whl \
         /release/wheelhouse/exergy_ledger-0.4.5-py3-none-any.whl \
         /release/wheelhouse/exergy_imperative-0.11.2-py3-none-any.whl \
-        /release/wheelhouse/information_physics-0.2.3-py3-none-any.whl || exit 1; \
+        /release/wheelhouse/information_physics-0.2.3-py3-none-any.whl \
+        /release/wheelhouse/exergy_lab-0.3.7-py3-none-any.whl || exit 1; \
     fi \
     && python -m pip install --no-cache-dir \
       "quantity-and-quality[api,fluids]==0.14.4" \
       "exergy-ledger==0.4.5" \
       "exergy-imperative==0.11.2" \
       "information-physics==0.2.3" \
+      "exergy-lab==0.3.7" \
       "httpx>=0.27.0" \
       "pypdf>=5.0.0" \
       "pypdfium2>=4.30.0" \
