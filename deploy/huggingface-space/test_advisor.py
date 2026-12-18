@@ -137,7 +137,7 @@ def test_pdf_export_reports_unsupported_glyph_without_an_artifact():
 def test_tool_registry_all_four_exergy_lab_layers():
     reg = AdvisorToolRegistry()
     catalog = reg.public_catalog()
-    assert catalog["direct_tool_count"] == 47
+    assert catalog["direct_tool_count"] == 48
     assert catalog["total_exergy_lab_tools"] == 60
     assert catalog["layers"]["qq"]["tool_count"] == 14
     assert catalog["layers"]["ledger"]["tool_count"] == 18
@@ -281,8 +281,8 @@ def test_fastapi_routes_and_status(monkeypatch):
     assert body["server_key_configured"]
     assert body["build_id"] == "a" * 40
     assert body["package_versions"] == advisor_release.EXPECTED_PACKAGES
-    assert body["package_versions"]["exergy-lab"] == "0.3.7"
-    assert body["direct_tool_count"] == 47 and body["total_exergy_lab_tools"] == 60
+    assert body["package_versions"]["exergy-lab"] == "0.4.0"
+    assert body["direct_tool_count"] == 48 and body["total_exergy_lab_tools"] == 60
     assert body["provider_verified"] is False
     assert "dummy-not-a-real-provider-key" not in status.text
     assert "/mcp" not in client.get("/openapi.json").json()["paths"]
@@ -327,6 +327,58 @@ def test_advisor_workflow_rejects_artifact_paths_direct_and_delegated(tmp_path):
         )
     assert reg.execute(tool, {"recipe": recipe, "mode": "dry-run"})["ok"]
     assert not artifact.exists()
+
+
+def test_advisor_v040_capabilities_end_to_end():
+    reg = AdvisorToolRegistry()
+    dc = reg.execute(
+        "imperative_optimize_system_design",
+        {
+            "mode": "parametric",
+            "model": "datacenter_liquid_cooling",
+            "params": {"it_load_kw": 2500.0, "coolant_supply_temp_c": 40.0},
+            "ambient_temp_c": 20.0,
+        },
+    )
+    assert dc["ok"] is True
+
+    t0 = reg.execute(
+        "ledger_recompute_t0_preview",
+        {"climate_profile": "tropical_humid"},
+    )
+    assert t0["ok"] is True
+
+    pol = reg.execute(
+        "infophys_evaluate_decision_policy",
+        {
+            "case_id": "advisor-v040",
+            "title": "Continuous prior test",
+            "continuous_prior": {
+                "distribution": "triangular",
+                "low": 80.0,
+                "mode": 140.0,
+                "high": 220.0,
+                "n_quantiles": 5,
+            },
+            "options": [
+                {
+                    "id": "keep",
+                    "label": "Keep",
+                    "upfront_cost_currency": 0.0,
+                    "is_safe_fallback": True,
+                    "financial_payoff_by_world": {},
+                },
+                {
+                    "id": "upgrade",
+                    "label": "Upgrade",
+                    "upfront_cost_currency": 150000.0,
+                    "payoff_slope": 2000.0,
+                    "exergy_avoided_slope": 4.0,
+                },
+            ],
+        },
+    )
+    assert pol["ok"] is True
 
 
 def test_ledger_readiness_does_not_treat_another_database_as_published(tmp_path):

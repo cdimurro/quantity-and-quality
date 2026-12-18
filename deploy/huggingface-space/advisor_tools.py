@@ -28,6 +28,7 @@ _DIRECT_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "describe_ledger",
         "summarize_ledger",
         "query_ledger",
+        "recompute_t0_preview",
         "find_electrification_opportunities",
         "analyze_exergy_wedge",
         "get_blindness_index",

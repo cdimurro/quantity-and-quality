@@ -10,6 +10,8 @@ from .core import (
     cooling_exergy_factor_c,
     parse_energy_notation,
     petela_exergy_factor,
+    sensible_cooling_exergy_factor_c,
+    sensible_heat_exergy_factor_c,
     thermal_exergy_factor_c,
     verify_notation,
 )
@@ -177,6 +179,7 @@ def thermal(
     *,
     source_c: float,
     sink_c: Optional[float] = None,
+    return_c: Optional[float] = None,
     reference: str = "",
     boundary: str = "thermal stream",
     basis: str = "",
@@ -184,7 +187,8 @@ def thermal(
 ) -> QuantityQualityRecord:
     """Create a self-verifying thermal stream record.
 
-    If `sink_c` is omitted, the paper default `T0 = 20 C` is used.
+    If ``return_c`` is given, uses the constant-cp sensible log-mean temperature
+    model (F3). If ``sink_c`` is omitted, the paper default ``T0 = 20 C`` is used.
     """
 
     if not (is_energy_unit(unit) or is_power_unit(unit)):
@@ -199,20 +203,37 @@ def thermal(
     if sink_c is None:
         sink_c = DEFAULT_SINK_C
         assumptions.append("default reference sink assumed: T0 = 20 C")
-    factor = thermal_exergy_factor_c(source_c, sink_c)
+    if return_c is not None:
+        factor = sensible_heat_exergy_factor_c(source_c, return_c, sink_c)
+        t_s, t_r = float(source_c) + 273.15, float(return_c) + 273.15
+        t_lm_c = (t_s - t_r) / math.log(t_s / t_r) - 273.15
+        default_basis = (
+            f"sensible log-mean Carnot factor, supply={source_c:g} C, "
+            f"return={return_c:g} C (T_lm={t_lm_c:.2f} C), sink={sink_c:g} C"
+        )
+        default_label = f"{source_c:g}->{return_c:g} C sensible heat to {sink_c:g} C sink"
+        tier = "F3"
+        metadata = {"return_c": float(return_c), "log_mean_temperature_c": t_lm_c}
+    else:
+        factor = thermal_exergy_factor_c(source_c, sink_c)
+        default_basis = f"Carnot factor, source={source_c:g} C, sink={sink_c:g} C"
+        default_label = f"{source_c:g} C heat to {sink_c:g} C sink"
+        tier = "F2"
+        metadata = {}
     return QuantityQualityRecord(
         quantity=quantity,
         unit=unit,
         exergy_factor=factor,
         reference=reference or f"T0 = {sink_c:g} C",
         boundary=boundary,
-        basis=basis or f"Carnot factor, source={source_c:g} C, sink={sink_c:g} C",
+        basis=basis or default_basis,
         method="thermal",
-        tier="F2",
-        label=label or f"{source_c:g} C heat to {sink_c:g} C sink",
+        tier=tier,
+        label=label or default_label,
         source_c=source_c,
         sink_c=sink_c,
         assumptions=tuple(assumptions),
+        metadata=metadata,
     )
 
 
@@ -244,27 +265,48 @@ def cooling(
     *,
     cold_service_c: float,
     ambient_sink_c: float,
+    return_c: Optional[float] = None,
     boundary: str = "cooling service boundary",
     label: Optional[str] = None,
 ) -> QuantityQualityRecord:
-    """Create a cooling-service record."""
+    """Create a cooling-service record (isothermal or sensible chilled-loop when return_c is given)."""
 
-    factor = cooling_exergy_factor_c(cold_service_c, ambient_sink_c)
+    if return_c is not None:
+        factor = sensible_cooling_exergy_factor_c(cold_service_c, return_c, ambient_sink_c)
+        t_s, t_r = float(cold_service_c) + 273.15, float(return_c) + 273.15
+        t_lm_c = (t_r - t_s) / math.log(t_r / t_s) - 273.15
+        basis = (
+            "sensible log-mean minimum work potential per unit cooling service, "
+            f"supply={cold_service_c:g} C, return={return_c:g} C "
+            f"(T_lm={t_lm_c:.2f} C), ambient={ambient_sink_c:g} C"
+        )
+        default_label = (
+            f"{cold_service_c:g}->{return_c:g} C cooling against {ambient_sink_c:g} C ambient"
+        )
+        tier = "F3"
+        metadata = {"return_c": float(return_c), "log_mean_temperature_c": t_lm_c}
+    else:
+        factor = cooling_exergy_factor_c(cold_service_c, ambient_sink_c)
+        basis = (
+            "minimum work potential per unit cooling service, "
+            f"cold={cold_service_c:g} C, ambient={ambient_sink_c:g} C"
+        )
+        default_label = f"{cold_service_c:g} C cooling against {ambient_sink_c:g} C ambient"
+        tier = "F2"
+        metadata = {}
     return QuantityQualityRecord(
         quantity=quantity,
         unit=unit,
         exergy_factor=factor,
         reference=f"T0 = {ambient_sink_c:g} C",
         boundary=boundary,
-        basis=(
-            "minimum work potential per unit cooling service, "
-            f"cold={cold_service_c:g} C, ambient={ambient_sink_c:g} C"
-        ),
+        basis=basis,
         method="cooling",
-        tier="F2",
-        label=label or f"{cold_service_c:g} C cooling against {ambient_sink_c:g} C ambient",
+        tier=tier,
+        label=label or default_label,
         cold_service_c=cold_service_c,
         ambient_sink_c=ambient_sink_c,
+        metadata=metadata,
     )
 
 

@@ -20,7 +20,7 @@ from .api import report as _report
 from .api import thermal as _thermal
 from .matching import assess_exergy_match as _assess_exergy_match
 from .matching import circularity_exergy_advantage as _circularity_exergy_advantage
-from .matching import minimum_separation_work_mwh_per_t as _minimum_separation_work
+from .matching import minimum_separation_work_detail as _minimum_separation_work_detail
 from .matching import thermal_cascade_match as _thermal_cascade_match
 from .reference import filter_reference_examples, get_reference_example
 from .registry import registry_as_dict
@@ -40,15 +40,26 @@ def _stream_tool_input_schema() -> dict[str, Any]:
         "mass",
         "mass_unit",
         "fluid",
+        "mixture_components",
         "temperature_c",
         "pressure_pa",
         "vapor_quality",
+        "enthalpy_kj_kg",
+        "entropy_kj_kg_k",
+        "density_kg_m3",
         "inlet_temperature_c",
         "inlet_pressure_pa",
         "inlet_vapor_quality",
+        "inlet_enthalpy_kj_kg",
+        "inlet_entropy_kj_kg_k",
         "outlet_temperature_c",
         "outlet_pressure_pa",
         "outlet_vapor_quality",
+        "outlet_enthalpy_kj_kg",
+        "outlet_entropy_kj_kg_k",
+        "component_type",
+        "isentropic_efficiency",
+        "allow_work_input",
         "reference_temperature_c",
         "reference_pressure_pa",
         "reported_energy_basis",
@@ -152,10 +163,17 @@ def create_mcp_server(
         source_c: float,
         sink_c: Optional[float] = None,
         unit: str = "MWh_th",
+        return_c: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Calculate thermal Exergy Factor from source and reference temperatures."""
+        """Calculate thermal Exergy Factor (isothermal Carnot, or sensible log-mean with return_c)."""
 
-        return _thermal(quantity=quantity, unit=unit, source_c=source_c, sink_c=sink_c).as_dict()
+        return _thermal(
+            quantity=quantity,
+            unit=unit,
+            source_c=source_c,
+            sink_c=sink_c,
+            return_c=return_c,
+        ).as_dict()
 
     @tool
     def cooling_exergy(
@@ -163,14 +181,16 @@ def create_mcp_server(
         cold_service_c: float,
         ambient_sink_c: float,
         unit: str = "MWh_cooling",
+        return_c: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Calculate cooling-service Exergy Factor below an ambient sink."""
+        """Calculate cooling-service Exergy Factor below ambient (or sensible chilled loop with return_c)."""
 
         return _cooling(
             quantity=quantity,
             unit=unit,
             cold_service_c=cold_service_c,
             ambient_sink_c=ambient_sink_c,
+            return_c=return_c,
         ).as_dict()
 
     @tool
@@ -219,33 +239,46 @@ def create_mcp_server(
 
     @tool
     def minimum_separation_work(
-        target_mole_fraction: float,
-        molar_mass_g_per_mol: float,
+        target_mole_fraction: Optional[float] = None,
+        molar_mass_g_per_mol: float = 63.546,
         recovery_fraction: float = 1.0,
         sink_c: float = 20.0,
+        target_mass_fraction: Optional[float] = None,
+        matrix_molar_mass_g_per_mol: Optional[float] = None,
+        feed_mole_fractions: Optional[list[float]] = None,
+        full_separation: bool = False,
+        activity_coefficient: float = 1.0,
+        second_law_efficiency: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Ideal minimum separation work in MWh_ex per tonne of recovered species."""
+        """Reversible minimum separation work in MWh_ex/t (supports mole%, wt%, multi-species, gamma, eta_II)."""
 
-        return {
-            "minimum_separation_work_mwh_ex_per_t": _minimum_separation_work(
-                target_mole_fraction,
-                molar_mass_g_per_mol=molar_mass_g_per_mol,
-                recovery_fraction=recovery_fraction,
-                sink_c=sink_c,
-            ),
-            "unit": "MWh_ex/t",
-        }
+        return _minimum_separation_work_detail(
+            target_mole_fraction,
+            molar_mass_g_per_mol=molar_mass_g_per_mol,
+            recovery_fraction=recovery_fraction,
+            sink_c=sink_c,
+            target_mass_fraction=target_mass_fraction,
+            matrix_molar_mass_g_per_mol=matrix_molar_mass_g_per_mol,
+            feed_mole_fractions=feed_mole_fractions,
+            full_separation=full_separation,
+            activity_coefficient=activity_coefficient,
+            second_law_efficiency=second_law_efficiency,
+        )
 
     @tool
     def circularity_exergy_advantage(
-        virgin_mole_fraction: float,
-        secondary_mole_fraction: float,
-        molar_mass_g_per_mol: float,
+        virgin_mole_fraction: Optional[float] = None,
+        secondary_mole_fraction: Optional[float] = None,
+        molar_mass_g_per_mol: float = 63.546,
         reduction_gibbs_mj_per_kg: float = 0.0,
         secondary_needs_reduction: bool = False,
         sink_c: float = 20.0,
+        virgin_mass_fraction: Optional[float] = None,
+        secondary_mass_fraction: Optional[float] = None,
+        matrix_molar_mass_g_per_mol: Optional[float] = None,
+        second_law_efficiency: Optional[float] = None,
     ) -> dict[str, Any]:
-        """Compare minimum exergy for virgin ore versus secondary feedstock recovery."""
+        """Compare minimum exergy for virgin ore versus secondary feedstock recovery (mole% or wt%)."""
 
         return _circularity_exergy_advantage(
             virgin_mole_fraction,
@@ -254,6 +287,10 @@ def create_mcp_server(
             reduction_gibbs_mj_per_kg=reduction_gibbs_mj_per_kg,
             secondary_needs_reduction=secondary_needs_reduction,
             sink_c=sink_c,
+            virgin_mass_fraction=virgin_mass_fraction,
+            secondary_mass_fraction=secondary_mass_fraction,
+            matrix_molar_mass_g_per_mol=matrix_molar_mass_g_per_mol,
+            second_law_efficiency=second_law_efficiency,
         ).as_dict()
 
     @tool

@@ -526,6 +526,36 @@ def sensible_heat_exergy_factor_c(
     return 1.0 - sink / logarithmic_mean
 
 
+def sensible_cooling_exergy_factor_c(
+    supply_c: Number,
+    return_c: Number,
+    ambient_sink_c: Number,
+) -> float:
+    """Average Exergy Factor for sensible cooling warming from supply to return below ambient.
+
+    Uses the constant-heat-capacity logarithmic-mean temperature:
+    ``fx = T_ambient / T_lm - 1``, where ``T_lm = (Tr - Ts) / ln(Tr / Ts)``.
+    """
+
+    supply = float(supply_c) + 273.15
+    ret = float(return_c) + 273.15
+    ambient = float(ambient_sink_c) + 273.15
+    if not all(math.isfinite(value) for value in (supply, ret, ambient)):
+        raise ValueError("temperatures must be finite")
+    if min(supply, ret, ambient) <= 0:
+        raise ValueError("temperatures must be above absolute zero")
+    if ret <= supply:
+        raise ValueError("return temperature must be greater than supply temperature for cooling")
+    logarithmic_mean = (ret - supply) / math.log(ret / supply)
+    if ambient < logarithmic_mean:
+        raise ValueError(
+            "ambient sink must be warmer than or equal to the logarithmic-mean cooling temperature"
+        )
+    if ambient == logarithmic_mean:
+        return 0.0
+    return ambient / logarithmic_mean - 1.0
+
+
 def petela_exergy_factor(reference_k: Number = STANDARD_AMBIENT_K) -> float:
     """Petela Exergy Factor for solar radiation against a reference environment."""
 

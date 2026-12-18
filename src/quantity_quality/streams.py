@@ -36,6 +36,7 @@ from .physical import (
     gravitational_potential_energy,
     humid_air_humidity_ratio,
     humid_air_physical_exergy,
+    humid_air_psychrometric_state,
     hydraulic_energy,
     ideal_gas_physical_exergy,
     ideal_mixture_separation_energy,
@@ -266,9 +267,20 @@ _REQUEST_FIELDS = {
     "inlet_temperature_c",
     "inlet_pressure_pa",
     "inlet_vapor_quality",
+    "inlet_enthalpy_kj_kg",
+    "inlet_entropy_kj_kg_k",
+    "inlet_density_kg_m3",
     "outlet_temperature_c",
     "outlet_pressure_pa",
     "outlet_vapor_quality",
+    "outlet_enthalpy_kj_kg",
+    "outlet_entropy_kj_kg_k",
+    "outlet_density_kg_m3",
+    "density_kg_m3",
+    "mixture_components",
+    "component_type",
+    "isentropic_efficiency",
+    "allow_work_input",
     "reported_energy_basis",
     "enthalpy_kj_kg",
     "entropy_kj_kg_k",
@@ -282,6 +294,16 @@ _REQUEST_FIELDS = {
     "reference_humidity_ratio",
     "relative_humidity",
     "reference_relative_humidity",
+    "wet_bulb_c",
+    "dew_point_c",
+    "inlet_relative_humidity",
+    "outlet_relative_humidity",
+    "inlet_humidity_ratio",
+    "outlet_humidity_ratio",
+    "inlet_wet_bulb_c",
+    "outlet_wet_bulb_c",
+    "inlet_dew_point_c",
+    "outlet_dew_point_c",
     "dry_air_cp_j_kg_k",
     "water_vapor_cp_j_kg_k",
     "dry_air_gas_constant_j_kg_k",
@@ -1528,11 +1550,23 @@ def _radiation_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord
 
 def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, str]:
     mass_kg = _total_mass_kg(data)
-    has_state_change = any(key.startswith(("inlet_", "outlet_")) for key in data)
+    mix = data.get("mixture_components")
+    if mix is not None and not isinstance(mix, Mapping):
+        raise StreamCalculationError(
+            "invalid_composition",
+            "mixture_components must be a mapping of species to mole fractions",
+            field="mixture_components",
+        )
+    has_state_change = any(key.startswith(("inlet_", "outlet_")) for key in data) or (
+        "component_type" in data
+    )
     if has_state_change:
         output_unit = str(data.get("output_unit", "kWh"))
         reference_c = _reference_temperature_c(data)
         reference_pressure = _optional_number(data, "reference_pressure_pa", 101_325.0)
+        comp_type = (
+            str(data["component_type"]).strip().lower() if "component_type" in data else None
+        )
         result = _physical_call(
             fluid_state_change_exergy,
             str(data.get("fluid", "Water")),
@@ -1540,18 +1574,39 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
             inlet_temperature_c=_optional_number(data, "inlet_temperature_c", None),
             inlet_pressure_pa=_optional_number(data, "inlet_pressure_pa", None),
             inlet_vapor_quality=_optional_number(data, "inlet_vapor_quality", None),
+            inlet_enthalpy_kj_kg=_optional_number(data, "inlet_enthalpy_kj_kg", None),
+            inlet_entropy_kj_kg_k=_optional_number(data, "inlet_entropy_kj_kg_k", None),
+            inlet_density_kg_m3=_optional_number(data, "inlet_density_kg_m3", None),
             outlet_temperature_c=_optional_number(data, "outlet_temperature_c", None),
             outlet_pressure_pa=_optional_number(data, "outlet_pressure_pa", None),
             outlet_vapor_quality=_optional_number(data, "outlet_vapor_quality", None),
+            outlet_enthalpy_kj_kg=_optional_number(data, "outlet_enthalpy_kj_kg", None),
+            outlet_entropy_kj_kg_k=_optional_number(data, "outlet_entropy_kj_kg_k", None),
+            outlet_density_kg_m3=_optional_number(data, "outlet_density_kg_m3", None),
+            mixture_components=mix,
+            component_type=comp_type,
+            isentropic_efficiency=_optional_number(data, "isentropic_efficiency", None),
+            allow_work_input=bool(data.get("allow_work_input", False)),
             reference_temperature_c=reference_c,
             reference_pressure_pa=reference_pressure,
             output_unit=output_unit,
         )
         selected_basis = str(data.get("reported_energy_basis", "auto")).lower()
         if selected_basis == "auto":
-            selected_basis = (
-                "enthalpy_change" if result["enthalpy_change"] > 0.0 else "physical_exergy"
-            )
+            if comp_type in {
+                "compressor",
+                "pump",
+                "turbine",
+                "expander",
+                "nozzle",
+                "valve",
+                "throttle",
+            }:
+                selected_basis = "physical_exergy"
+            else:
+                selected_basis = (
+                    "enthalpy_change" if result["enthalpy_change"] > 0.0 else "physical_exergy"
+                )
         if selected_basis == "enthalpy_change":
             if result["enthalpy_change"] <= 0.0:
                 raise StreamCalculationError(
@@ -1567,14 +1622,18 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
             quantity = result["physical_exergy_change"]
             unit = _carrier_unit(output_unit, "_m")
             factor = 0.0 if quantity == 0.0 else 1.0
-            basis_text = "state-to-state decrease in reversible physical work potential"
+            basis_text = (
+                f"{comp_type} fluid physical-exergy change (actual work and Gouy-Stodola destruction in metadata)"
+                if comp_type
+                else "state-to-state change in reversible physical work potential"
+            )
         else:
             raise StreamCalculationError(
                 "unsupported_mode",
                 "reported_energy_basis must be auto, enthalpy_change, or physical_exergy",
                 field="reported_energy_basis",
             )
-        fluid_name = str(data.get("fluid", "Water"))
+        fluid_name = str(result.get("fluid") or data.get("fluid", "Water"))
         record = QuantityQualityRecord(
             quantity=quantity,
             unit=unit,
@@ -1594,7 +1653,14 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
     output_unit = str(data.get("output_unit", "kWh_m"))
     model = str(data.get("property_model", "")).strip().lower().replace("-", "_")
     if not model:
-        if "enthalpy_kj_kg" in data or "entropy_kj_kg_k" in data:
+        if "reference_enthalpy_kj_kg" in data or "reference_entropy_kj_kg_k" in data:
+            model = "supplied_properties"
+        elif (
+            "enthalpy_kj_kg" in data
+            and "entropy_kj_kg_k" in data
+            and "fluid" not in data
+            and "mixture_components" not in data
+        ):
             model = "supplied_properties"
         elif "cp_j_kg_k" in data or "gas_constant_j_kg_k" in data:
             model = "ideal_gas"
@@ -1667,6 +1733,10 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
                 else None
             ),
             vapor_quality=_optional_number(data, "vapor_quality", None),
+            enthalpy_kj_kg=_optional_number(data, "enthalpy_kj_kg", None),
+            entropy_kj_kg_k=_optional_number(data, "entropy_kj_kg_k", None),
+            density_kg_m3=_optional_number(data, "density_kg_m3", None),
+            mixture_components=mix,
             reference_temperature_c=reference_c,
             reference_pressure_pa=reference_pressure,
             velocity_m_s=_optional_number(data, "velocity_m_s", 0.0),
@@ -1704,24 +1774,13 @@ def _fluid_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, st
 
 def _humid_air_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord, str]:
     dry_air_mass = _required_number(data, "dry_air_mass_kg", nonnegative=True)
-    temperature_k = _temperature_k(data, "temperature")
-    pressure_pa = _pressure_pa(data, "pressure")
     reference_c = _reference_temperature_c(data)
     reference_pressure = _optional_number(data, "reference_pressure_pa", 101_325.0)
-    backend_metadata = {}
-    if "humidity_ratio" in data:
-        humidity_ratio = _required_number(data, "humidity_ratio", nonnegative=True)
-    else:
-        state = _physical_call(
-            humid_air_humidity_ratio,
-            temperature_k - 273.15,
-            pressure_pa,
-            _required_number(data, "relative_humidity", nonnegative=True),
-        )
-        humidity_ratio = state["humidity_ratio"]
-        backend_metadata.update(state)
+    output_unit = str(data.get("output_unit", "kWh_m"))
+
     if "reference_humidity_ratio" in data:
         reference_humidity = _required_number(data, "reference_humidity_ratio", positive=True)
+        ref_meta: dict[str, object] = {}
     else:
         reference_state = _physical_call(
             humid_air_humidity_ratio,
@@ -1730,13 +1789,131 @@ def _humid_air_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord
             _optional_number(data, "reference_relative_humidity", 0.5),
         )
         reference_humidity = reference_state["humidity_ratio"]
-        backend_metadata.update(
-            {
-                "property_backend": reference_state["property_backend"],
-                "property_backend_version": reference_state["property_backend_version"],
-            }
+        ref_meta = {
+            "property_backend": reference_state["property_backend"],
+            "property_backend_version": reference_state["property_backend_version"],
+        }
+
+    cp_a = _optional_number(data, "dry_air_cp_j_kg_k", 1006.0)
+    cp_v = _optional_number(data, "water_vapor_cp_j_kg_k", 1860.0)
+    r_a = _optional_number(data, "dry_air_gas_constant_j_kg_k", 287.055)
+
+    if "inlet_temperature_c" in data or "outlet_temperature_c" in data:
+        p_in = _optional_number(data, "inlet_pressure_pa", None) or _optional_number(
+            data, "pressure_pa", 101_325.0
         )
-    output_unit = str(data.get("output_unit", "kWh_m"))
+        p_out = _optional_number(data, "outlet_pressure_pa", None) or p_in
+        t_in_c = _required_number(data, "inlet_temperature_c")
+        t_out_c = _required_number(data, "outlet_temperature_c")
+        in_state = _physical_call(
+            humid_air_psychrometric_state,
+            t_in_c,
+            p_in,
+            relative_humidity=_optional_number(data, "inlet_relative_humidity", None),
+            humidity_ratio=_optional_number(data, "inlet_humidity_ratio", None),
+            wet_bulb_c=_optional_number(data, "inlet_wet_bulb_c", None),
+            dew_point_c=_optional_number(data, "inlet_dew_point_c", None),
+        )
+        out_state = _physical_call(
+            humid_air_psychrometric_state,
+            t_out_c,
+            p_out,
+            relative_humidity=_optional_number(data, "outlet_relative_humidity", None),
+            humidity_ratio=_optional_number(data, "outlet_humidity_ratio", None),
+            wet_bulb_c=_optional_number(data, "outlet_wet_bulb_c", None),
+            dew_point_c=_optional_number(data, "outlet_dew_point_c", None),
+        )
+        x_in = _physical_call(
+            humid_air_physical_exergy,
+            dry_air_mass,
+            t_in_c + 273.15,
+            p_in,
+            in_state["humidity_ratio"],
+            reference_temperature_k=reference_c + 273.15,
+            reference_pressure_pa=reference_pressure,
+            reference_humidity_ratio=reference_humidity,
+            dry_air_cp_j_kg_k=cp_a,
+            water_vapor_cp_j_kg_k=cp_v,
+            dry_air_gas_constant_j_kg_k=r_a,
+            output_unit=output_unit,
+        )
+        x_out = _physical_call(
+            humid_air_physical_exergy,
+            dry_air_mass,
+            t_out_c + 273.15,
+            p_out,
+            out_state["humidity_ratio"],
+            reference_temperature_k=reference_c + 273.15,
+            reference_pressure_pa=reference_pressure,
+            reference_humidity_ratio=reference_humidity,
+            dry_air_cp_j_kg_k=cp_a,
+            water_vapor_cp_j_kg_k=cp_v,
+            dry_air_gas_constant_j_kg_k=r_a,
+            output_unit=output_unit,
+        )
+        dh_kj = dry_air_mass * (in_state["enthalpy_kj_kg_da"] - out_state["enthalpy_kj_kg_da"])
+        dh_sens_kj = dry_air_mass * (cp_a / 1000.0) * (t_in_c - t_out_c)
+        condensate_kg = max(
+            0.0, dry_air_mass * (in_state["humidity_ratio"] - out_state["humidity_ratio"])
+        )
+        quantity = abs(x_out - x_in)
+        record = QuantityQualityRecord(
+            quantity=quantity,
+            unit=_carrier_unit(output_unit, "_m"),
+            exergy_factor=0.0 if quantity == 0.0 else 1.0,
+            reference=(
+                f"T0 = {reference_c:g} C, p0 = {reference_pressure:g} Pa, "
+                f"humidity ratio 0 = {reference_humidity:.8g} kg/kg dry air"
+            ),
+            boundary=str(data.get("boundary", "humid-air coil inlet-to-outlet boundary")),
+            basis="Wepfer humid-air flow exergy change across cooling/dehumidification/heating coil",
+            method="humid_air",
+            method_id="humid_air.psychrometric_process.v1",
+            tier="F2",
+            label=_label(data) or "humid-air psychrometric process",
+            sink_c=reference_c,
+            metadata={
+                "dry_air_mass_kg": dry_air_mass,
+                "inlet": in_state,
+                "outlet": out_state,
+                "inlet_exergy": x_in,
+                "outlet_exergy": x_out,
+                "exergy_change": x_out - x_in,
+                "total_enthalpy_removed_kj": dh_kj,
+                "sensible_enthalpy_removed_kj": dh_sens_kj,
+                "latent_enthalpy_removed_kj": dh_kj - dh_sens_kj,
+                "condensate_mass_kg": condensate_kg,
+                "reference_humidity_ratio": reference_humidity,
+                **ref_meta,
+            },
+        )
+        return record, "quantity.humid_air.psychrometric_process.v1"
+
+    temperature_k = _temperature_k(data, "temperature")
+    pressure_pa = _pressure_pa(data, "pressure")
+    backend_metadata: dict[str, object] = dict(ref_meta)
+    if "humidity_ratio" in data and not any(k in data for k in ("wet_bulb_c", "dew_point_c")):
+        humidity_ratio = _required_number(data, "humidity_ratio", nonnegative=True)
+    elif any(k in data for k in ("wet_bulb_c", "dew_point_c")):
+        state = _physical_call(
+            humid_air_psychrometric_state,
+            temperature_k - 273.15,
+            pressure_pa,
+            wet_bulb_c=_optional_number(data, "wet_bulb_c", None),
+            dew_point_c=_optional_number(data, "dew_point_c", None),
+        )
+        humidity_ratio = state["humidity_ratio"]
+        backend_metadata.update(state)
+    else:
+        state = _physical_call(
+            humid_air_psychrometric_state,
+            temperature_k - 273.15,
+            pressure_pa,
+            relative_humidity=_required_number(data, "relative_humidity", nonnegative=True),
+        )
+        humidity_ratio = state["humidity_ratio"]
+        backend_metadata.update(state)
+
     quantity = _physical_call(
         humid_air_physical_exergy,
         dry_air_mass,
@@ -1746,9 +1923,9 @@ def _humid_air_stream(data: Mapping[str, object]) -> Tuple[QuantityQualityRecord
         reference_temperature_k=reference_c + 273.15,
         reference_pressure_pa=reference_pressure,
         reference_humidity_ratio=reference_humidity,
-        dry_air_cp_j_kg_k=_optional_number(data, "dry_air_cp_j_kg_k", 1006.0),
-        water_vapor_cp_j_kg_k=_optional_number(data, "water_vapor_cp_j_kg_k", 1860.0),
-        dry_air_gas_constant_j_kg_k=_optional_number(data, "dry_air_gas_constant_j_kg_k", 287.055),
+        dry_air_cp_j_kg_k=cp_a,
+        water_vapor_cp_j_kg_k=cp_v,
+        dry_air_gas_constant_j_kg_k=r_a,
         output_unit=output_unit,
     )
     factor = 0.0 if quantity == 0.0 else 1.0

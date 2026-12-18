@@ -1,6 +1,6 @@
 """Quantity plus Exergy Factor reporting helpers."""
 
-__version__ = "0.14.5"
+__version__ = "0.15.0"
 
 from .accounting import (
     ENERGY_ACCOUNTING_METHODS,
@@ -79,6 +79,7 @@ from .core import (
     parse_energy_notation,
     petela_exergy_factor,
     report_from_notation,
+    sensible_cooling_exergy_factor_c,
     sensible_heat_exergy_factor_c,
     solar_exergy_rate,
     thermal_exergy_factor,
@@ -117,6 +118,8 @@ from .matching import (
     circularity_exergy_advantage,
     entropy_generated,
     exergy_destroyed,
+    mass_fraction_to_mole_fraction,
+    minimum_separation_work_detail,
     minimum_separation_work_mwh_per_t,
     thermal_cascade_match,
 )
@@ -157,6 +160,7 @@ from .physical import (
     gravitational_potential_energy,
     humid_air_humidity_ratio,
     humid_air_physical_exergy,
+    humid_air_psychrometric_state,
     hydraulic_energy,
     ideal_gas_physical_exergy,
     ideal_mixture_separation_energy,
@@ -375,6 +379,7 @@ __all__ = [
     "solar_exergy_rate",
     "source_temperature_for_fx_c",
     "second_law_efficiency",
+    "sensible_cooling_exergy_factor_c",
     "sensible_heat_exergy_factor_c",
     "thermal",
     "thermal_interval",
@@ -395,6 +400,8 @@ __all__ = [
     "load_record_schema",
     "load_scenario",
     "minimum_record_fields",
+    "mass_fraction_to_mole_fraction",
+    "minimum_separation_work_detail",
     "minimum_separation_work_mwh_per_t",
     "record_from_mapping",
     "RECORD_SCHEMA_ID",
@@ -455,6 +462,7 @@ __all__ = [
     "hydraulic_energy",
     "humid_air_humidity_ratio",
     "humid_air_physical_exergy",
+    "humid_air_psychrometric_state",
     "ideal_gas_physical_exergy",
     "ideal_mixture_separation_energy",
     "inductor_energy",

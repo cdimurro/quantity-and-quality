@@ -509,6 +509,10 @@ def fluid_physical_exergy(
     temperature_c: Optional[float] = None,
     pressure_pa: Optional[float] = None,
     vapor_quality: Optional[float] = None,
+    enthalpy_kj_kg: Optional[float] = None,
+    entropy_kj_kg_k: Optional[float] = None,
+    density_kg_m3: Optional[float] = None,
+    mixture_components: Optional[Mapping[str, float]] = None,
     reference_temperature_c: float = 20.0,
     reference_pressure_pa: float = 101_325.0,
     velocity_m_s: float = 0.0,
@@ -516,86 +520,60 @@ def fluid_physical_exergy(
     height_difference_m: float = 0.0,
     output_unit: str = "kWh_m",
 ) -> dict:
-    """Physical exergy from a CoolProp state, with backend provenance returned.
+    """Physical exergy from a CoolProp state (T/P/Q/H/S/D pairs & mixtures)."""
 
-    CoolProp is optional so the dependency-free reporting interface stays light.
-    Install ``quantity-and-quality[fluids]`` to enable this path.
-    """
+    from ._coolprop_states import (
+        evaluate_coolprop_props,
+        format_coolprop_fluid,
+        resolve_coolprop_pair,
+    )
 
-    try:
-        import CoolProp  # type: ignore
-        from CoolProp.CoolProp import PropsSI  # type: ignore
-    except ImportError as exc:
-        raise PhysicalCalculationError(
-            "missing_optional_dependency",
-            "fluid-state calculations require: pip install quantity-and-quality[fluids]",
-            field="fluid",
-        ) from exc
-
-    name = str(fluid).strip()
-    if not name:
-        raise PhysicalCalculationError("missing_input", "fluid is required", field="fluid")
-    inputs = _coolprop_inputs(temperature_c, pressure_pa, vapor_quality)
-    try:
-        enthalpy = float(PropsSI("Hmass", *inputs, name)) / 1000.0
-        entropy = float(PropsSI("Smass", *inputs, name)) / 1000.0
-        h0 = (
-            float(
-                PropsSI(
-                    "Hmass",
-                    "T",
-                    _c_to_k(reference_temperature_c, "reference_temperature_c"),
-                    "P",
-                    _positive(reference_pressure_pa, "reference_pressure_pa"),
-                    name,
-                )
-            )
-            / 1000.0
-        )
-        s0 = (
-            float(
-                PropsSI(
-                    "Smass",
-                    "T",
-                    _c_to_k(reference_temperature_c, "reference_temperature_c"),
-                    "P",
-                    _positive(reference_pressure_pa, "reference_pressure_pa"),
-                    name,
-                )
-            )
-            / 1000.0
-        )
-    except Exception as exc:
-        raise PhysicalCalculationError(
-            "invalid_fluid_state",
-            f"CoolProp could not evaluate the declared {name} state: {exc}",
-            field="fluid",
-        ) from exc
+    name = format_coolprop_fluid(fluid, mixture_components, PhysicalCalculationError)
+    pair = resolve_coolprop_pair(
+        temperature_c=temperature_c,
+        pressure_pa=pressure_pa,
+        vapor_quality=vapor_quality,
+        enthalpy_kj_kg=enthalpy_kj_kg,
+        entropy_kj_kg_k=entropy_kj_kg_k,
+        density_kg_m3=density_kg_m3,
+        err_cls=PhysicalCalculationError,
+    )
+    props = evaluate_coolprop_props(
+        name, pair, reference_temperature_c, reference_pressure_pa, PhysicalCalculationError
+    )
     quantity = physical_exergy_from_properties(
         mass_kg,
-        enthalpy,
-        entropy,
-        h0,
-        s0,
+        props["enthalpy_kj_kg"],
+        props["entropy_kj_kg_k"],
+        props["reference_enthalpy_kj_kg"],
+        props["reference_entropy_kj_kg_k"],
         reference_temperature_c + 273.15,
         velocity_m_s=velocity_m_s,
         reference_velocity_m_s=reference_velocity_m_s,
         height_difference_m=height_difference_m,
         output_unit=output_unit,
     )
+    specific_kj_kg = (props["enthalpy_kj_kg"] - props["reference_enthalpy_kj_kg"]) - (
+        reference_temperature_c + 273.15
+    ) * (props["entropy_kj_kg_k"] - props["reference_entropy_kj_kg_k"])
     return {
         "quantity": quantity,
         "unit": output_unit,
         "exergy_factor": 1.0,
         "fluid": name,
-        "enthalpy_kj_kg": enthalpy,
-        "entropy_kj_kg_k": entropy,
-        "reference_enthalpy_kj_kg": h0,
-        "reference_entropy_kj_kg_k": s0,
+        "temperature_c": props["temperature_c"],
+        "pressure_pa": props["pressure_pa"],
+        "vapor_quality": props["vapor_quality"],
+        "density_kg_m3": props["density_kg_m3"],
+        "enthalpy_kj_kg": props["enthalpy_kj_kg"],
+        "entropy_kj_kg_k": props["entropy_kj_kg_k"],
+        "specific_physical_exergy_kj_kg": max(0.0, specific_kj_kg),
+        "reference_enthalpy_kj_kg": props["reference_enthalpy_kj_kg"],
+        "reference_entropy_kj_kg_k": props["reference_entropy_kj_kg_k"],
         "reference_temperature_c": reference_temperature_c,
         "reference_pressure_pa": reference_pressure_pa,
-        "property_backend": "CoolProp",
-        "property_backend_version": str(CoolProp.__version__),
+        "property_backend": props["property_backend"],
+        "property_backend_version": props["property_backend_version"],
         "energy_basis": "reversible physical work potential relative to the declared environment",
     }
 
@@ -607,63 +585,177 @@ def fluid_state_change_exergy(
     inlet_temperature_c: Optional[float] = None,
     inlet_pressure_pa: Optional[float] = None,
     inlet_vapor_quality: Optional[float] = None,
+    inlet_enthalpy_kj_kg: Optional[float] = None,
+    inlet_entropy_kj_kg_k: Optional[float] = None,
+    inlet_density_kg_m3: Optional[float] = None,
     outlet_temperature_c: Optional[float] = None,
     outlet_pressure_pa: Optional[float] = None,
     outlet_vapor_quality: Optional[float] = None,
+    outlet_enthalpy_kj_kg: Optional[float] = None,
+    outlet_entropy_kj_kg_k: Optional[float] = None,
+    outlet_density_kg_m3: Optional[float] = None,
+    mixture_components: Optional[Mapping[str, float]] = None,
+    component_type: Optional[str] = None,
+    isentropic_efficiency: Optional[float] = None,
+    allow_work_input: bool = False,
     reference_temperature_c: float = 20.0,
     reference_pressure_pa: float = 101_325.0,
     output_unit: str = "kWh",
 ) -> dict:
-    """Energy and physical-exergy decrease between two CoolProp fluid states."""
+    """Energy and physical-exergy change between two CoolProp states or across a component."""
 
-    inlet = fluid_physical_exergy(
-        fluid,
-        mass_kg,
+    from ._coolprop_states import (
+        evaluate_coolprop_props,
+        format_coolprop_fluid,
+        resolve_coolprop_pair,
+        solve_component_outlet_state,
+    )
+
+    mass = _nonnegative(mass_kg, "mass_kg")
+    name = format_coolprop_fluid(fluid, mixture_components, PhysicalCalculationError)
+    inlet_pair = resolve_coolprop_pair(
         temperature_c=inlet_temperature_c,
         pressure_pa=inlet_pressure_pa,
         vapor_quality=inlet_vapor_quality,
-        reference_temperature_c=reference_temperature_c,
-        reference_pressure_pa=reference_pressure_pa,
+        enthalpy_kj_kg=inlet_enthalpy_kj_kg,
+        entropy_kj_kg_k=inlet_entropy_kj_kg_k,
+        density_kg_m3=inlet_density_kg_m3,
+        err_cls=PhysicalCalculationError,
+    )
+    in_props = evaluate_coolprop_props(
+        name, inlet_pair, reference_temperature_c, reference_pressure_pa, PhysicalCalculationError
+    )
+    comp_meta: dict[str, object] = {}
+    if component_type is not None:
+        if outlet_pressure_pa is None:
+            raise PhysicalCalculationError(
+                "missing_input",
+                "outlet_pressure_pa is required when component_type is specified",
+                field="outlet_pressure_pa",
+            )
+        out_props, comp_meta = solve_component_outlet_state(
+            name,
+            in_props,
+            outlet_pressure_pa=outlet_pressure_pa,
+            component_type=component_type,
+            isentropic_efficiency=isentropic_efficiency,
+            reference_temperature_c=reference_temperature_c,
+            reference_pressure_pa=reference_pressure_pa,
+            err_cls=PhysicalCalculationError,
+        )
+        if comp_meta.get("work_direction") == "input":
+            allow_work_input = True
+    else:
+        outlet_pair = resolve_coolprop_pair(
+            temperature_c=outlet_temperature_c,
+            pressure_pa=outlet_pressure_pa,
+            vapor_quality=outlet_vapor_quality,
+            enthalpy_kj_kg=outlet_enthalpy_kj_kg,
+            entropy_kj_kg_k=outlet_entropy_kj_kg_k,
+            density_kg_m3=outlet_density_kg_m3,
+            err_cls=PhysicalCalculationError,
+        )
+        out_props = evaluate_coolprop_props(
+            name,
+            outlet_pair,
+            reference_temperature_c,
+            reference_pressure_pa,
+            PhysicalCalculationError,
+        )
+
+    t0_k = reference_temperature_c + 273.15
+    x_in = physical_exergy_from_properties(
+        mass,
+        in_props["enthalpy_kj_kg"],
+        in_props["entropy_kj_kg_k"],
+        in_props["reference_enthalpy_kj_kg"],
+        in_props["reference_entropy_kj_kg_k"],
+        t0_k,
         output_unit=output_unit,
     )
-    outlet = fluid_physical_exergy(
-        fluid,
-        mass_kg,
-        temperature_c=outlet_temperature_c,
-        pressure_pa=outlet_pressure_pa,
-        vapor_quality=outlet_vapor_quality,
-        reference_temperature_c=reference_temperature_c,
-        reference_pressure_pa=reference_pressure_pa,
+    x_out = physical_exergy_from_properties(
+        mass,
+        out_props["enthalpy_kj_kg"],
+        out_props["entropy_kj_kg_k"],
+        out_props["reference_enthalpy_kj_kg"],
+        out_props["reference_entropy_kj_kg_k"],
+        t0_k,
         output_unit=output_unit,
     )
-    exergy_change = inlet["quantity"] - outlet["quantity"]
-    tolerance = max(1e-12, abs(inlet["quantity"]) * 1e-12)
-    if exergy_change < -tolerance:
+    raw_exergy_decrease = x_in - x_out
+    tolerance = max(1e-12, abs(x_in) * 1e-12)
+    if not allow_work_input and raw_exergy_decrease < -tolerance:
         raise PhysicalCalculationError(
             "invalid_state_order",
-            "outlet physical exergy exceeds inlet physical exergy; reverse the states or model the required input",
+            "outlet physical exergy exceeds inlet physical exergy; reverse the states, set "
+            "component_type='compressor'|'pump', or set allow_work_input=True",
             field="outlet_temperature_c",
         )
-    exergy_change = max(0.0, exergy_change)
-    enthalpy_change_kj = mass_kg * (inlet["enthalpy_kj_kg"] - outlet["enthalpy_kj_kg"])
+    exergy_change = abs(raw_exergy_decrease) if allow_work_input else max(0.0, raw_exergy_decrease)
+    enthalpy_change_kj = mass * (in_props["enthalpy_kj_kg"] - out_props["enthalpy_kj_kg"])
     enthalpy_change = convert_energy(enthalpy_change_kj, "kJ", output_unit)
-    return {
+    entropy_change_kj_k = mass * (out_props["entropy_kj_kg_k"] - in_props["entropy_kj_kg_k"])
+    exergy_destroyed_kj = max(0.0, t0_k * entropy_change_kj_k) if component_type else None
+    exergy_destroyed = (
+        convert_energy(exergy_destroyed_kj, "kJ", output_unit)
+        if exergy_destroyed_kj is not None
+        else None
+    )
+
+    second_law_eff: Optional[float] = None
+    work_val: Optional[float] = None
+    if component_type is not None:
+        direction = comp_meta.get("work_direction")
+        if direction == "output":
+            work_val = max(0.0, enthalpy_change)
+            second_law_eff = (work_val / exergy_change) if exergy_change > 1e-12 else None
+        elif direction == "input":
+            work_val = max(0.0, -enthalpy_change)
+            second_law_eff = (exergy_change / work_val) if work_val > 1e-12 else None
+        else:
+            work_val = 0.0
+            second_law_eff = (x_out / x_in) if x_in > 1e-12 else None
+
+    out_dict: dict[str, object] = {
         "physical_exergy_change": exergy_change,
+        "physical_exergy_gain": max(0.0, x_out - x_in),
         "enthalpy_change": enthalpy_change,
+        "entropy_change_kj_k": entropy_change_kj_k,
         "unit": output_unit,
+        "fluid": name,
         "inlet": {
-            "enthalpy_kj_kg": inlet["enthalpy_kj_kg"],
-            "entropy_kj_kg_k": inlet["entropy_kj_kg_k"],
+            "temperature_c": in_props["temperature_c"],
+            "pressure_pa": in_props["pressure_pa"],
+            "vapor_quality": in_props["vapor_quality"],
+            "density_kg_m3": in_props["density_kg_m3"],
+            "enthalpy_kj_kg": in_props["enthalpy_kj_kg"],
+            "entropy_kj_kg_k": in_props["entropy_kj_kg_k"],
+            "physical_exergy": x_in,
         },
         "outlet": {
-            "enthalpy_kj_kg": outlet["enthalpy_kj_kg"],
-            "entropy_kj_kg_k": outlet["entropy_kj_kg_k"],
+            "temperature_c": out_props["temperature_c"],
+            "pressure_pa": out_props["pressure_pa"],
+            "vapor_quality": out_props["vapor_quality"],
+            "density_kg_m3": out_props["density_kg_m3"],
+            "enthalpy_kj_kg": out_props["enthalpy_kj_kg"],
+            "entropy_kj_kg_k": out_props["entropy_kj_kg_k"],
+            "physical_exergy": x_out,
         },
-        "property_backend": inlet["property_backend"],
-        "property_backend_version": inlet["property_backend_version"],
+        "property_backend": in_props["property_backend"],
+        "property_backend_version": in_props["property_backend_version"],
         "reference_temperature_c": reference_temperature_c,
         "reference_pressure_pa": reference_pressure_pa,
     }
+    if component_type is not None:
+        out_dict.update(
+            {
+                **comp_meta,
+                "actual_work": work_val,
+                "exergy_destroyed": exergy_destroyed,
+                "second_law_efficiency": second_law_eff,
+            }
+        )
+    return out_dict
 
 
 def ideal_mixture_separation_energy(
@@ -781,6 +873,30 @@ def humid_air_humidity_ratio(
         "property_backend": "CoolProp humid air",
         "property_backend_version": str(CoolProp.__version__),
     }
+
+
+def humid_air_psychrometric_state(
+    temperature_c: float,
+    pressure_pa: float = 101_325.0,
+    *,
+    relative_humidity: Optional[float] = None,
+    humidity_ratio: Optional[float] = None,
+    wet_bulb_c: Optional[float] = None,
+    dew_point_c: Optional[float] = None,
+) -> dict:
+    """Full CoolProp psychrometric state (W, RH, Twb, Tdp, enthalpy, specific volume)."""
+
+    from ._coolprop_states import evaluate_humid_air_psychrometrics
+
+    return evaluate_humid_air_psychrometrics(
+        temperature_c,
+        pressure_pa,
+        relative_humidity=relative_humidity,
+        humidity_ratio=humidity_ratio,
+        wet_bulb_c=wet_bulb_c,
+        dew_point_c=dew_point_c,
+        err_cls=PhysicalCalculationError,
+    )
 
 
 def chemical_mixture_properties(components: Sequence[Mapping[str, object]]) -> dict:

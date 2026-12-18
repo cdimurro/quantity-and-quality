@@ -24,17 +24,31 @@ from ._matching_support import (
     positive,
     sink_kelvin,
 )
-from .separation import CircularityExergyComparison, circularity_exergy_advantage
+from .separation import (
+    CircularityExergyComparison,
+    circularity_exergy_advantage,
+)
+from .separation import (
+    mass_fraction_to_mole_fraction as mass_fraction_to_mole_fraction,
+)
+from .separation import (
+    minimum_separation_work_detail as minimum_separation_work_detail,
+)
 from .separation import minimum_separation_work_mwh_per_t as _minimum_separation_work
 from .units import convert_energy
 
 
 def minimum_separation_work_mwh_per_t(
-    target_mole_fraction: float,
+    target_mole_fraction: Optional[float] = None,
     *,
     molar_mass_g_per_mol: float,
     recovery_fraction: float = 1.0,
     sink_c: float = 20.0,
+    target_mass_fraction: Optional[float] = None,
+    matrix_molar_mass_g_per_mol: Optional[float] = None,
+    feed_mole_fractions: Optional[Sequence[float]] = None,
+    full_separation: bool = False,
+    activity_coefficient: float = 1.0,
 ) -> float:
     """Ideal minimum separation work to recover a pure species, in MWh_ex per tonne."""
 
@@ -43,6 +57,11 @@ def minimum_separation_work_mwh_per_t(
         molar_mass_g_per_mol=molar_mass_g_per_mol,
         recovery_fraction=recovery_fraction,
         sink_c=sink_c,
+        target_mass_fraction=target_mass_fraction,
+        matrix_molar_mass_g_per_mol=matrix_molar_mass_g_per_mol,
+        feed_mole_fractions=feed_mole_fractions,
+        full_separation=full_separation,
+        activity_coefficient=activity_coefficient,
     )
 
 
