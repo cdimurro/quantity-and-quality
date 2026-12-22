@@ -134,15 +134,43 @@ def test_pdf_export_reports_unsupported_glyph_without_an_artifact():
     assert result.get("artifact") is None
 
 
+def _baseline(action_id, label, world_ids):
+    return {
+        "id": action_id,
+        "label": label,
+        "is_baseline": True,
+        "capital": 0.0,
+        "outcomes_by_world": {world: [] for world in world_ids},
+    }
+
+
+def _paid(action_id, label, capital, capture_by_world):
+    return {
+        "id": action_id,
+        "label": label,
+        "capital": capital,
+        "outcomes_by_world": {
+            world: [
+                {
+                    "party": "plant",
+                    "kind": "change",
+                    "capture": {"amount": float(amount), "currency": "USD"},
+                }
+            ]
+            for world, amount in capture_by_world.items()
+        },
+    }
+
+
 def test_tool_registry_all_four_exergy_lab_layers():
     reg = AdvisorToolRegistry()
     catalog = reg.public_catalog()
-    assert catalog["direct_tool_count"] == 48
-    assert catalog["total_exergy_lab_tools"] == 60
+    assert catalog["direct_tool_count"] == 47
+    assert catalog["total_exergy_lab_tools"] == 56
     assert catalog["layers"]["qq"]["tool_count"] == 14
     assert catalog["layers"]["ledger"]["tool_count"] == 18
     assert catalog["layers"]["imperative"]["tool_count"] == 18
-    assert catalog["layers"]["infophys"]["tool_count"] == 10
+    assert catalog["layers"]["infophys"]["tool_count"] == 6
     for layer in ("qq", "ledger", "imperative", "infophys", "standard"):
         assert catalog["layers"][layer]["available"] is True
 
@@ -199,33 +227,24 @@ def test_tool_registry_all_four_exergy_lab_layers():
     assert pinch["ok"] is True
 
     policy = reg.execute(
-        "infophys_evaluate_decision_policy",
+        "infophys_evaluate_case",
         {
-            "case_id": "advisor-smoke",
+            "id": "advisor-smoke",
             "title": "Heat pump retrofit",
+            "currency": "USD",
+            "decision_party": "plant",
             "worlds": [
-                {"id": "low_t", "description": "80 C header", "probability": 0.6},
-                {"id": "high_t", "description": "140 C header", "probability": 0.4},
+                {"id": "low_t", "label": "80 C header", "probability": 0.6},
+                {"id": "high_t", "label": "140 C header", "probability": 0.4},
             ],
-            "options": [
-                {
-                    "id": "keep",
-                    "label": "Keep boiler",
-                    "upfront_cost_currency": 0.0,
-                    "financial_payoff_by_world": {"low_t": 0.0, "high_t": 0.0},
-                    "is_safe_fallback": True,
-                },
-                {
-                    "id": "hp",
-                    "label": "Heat pump",
-                    "upfront_cost_currency": 100000.0,
-                    "financial_payoff_by_world": {"low_t": 220000.0, "high_t": 40000.0},
-                },
+            "actions": [
+                _baseline("keep", "Keep boiler", ["low_t", "high_t"]),
+                _paid("hp", "Heat pump", 100000.0, {"low_t": 220000, "high_t": 40000}),
             ],
         },
     )
     assert policy["ok"] is True
-    assert policy["result"]["verdict"] in {"act_now", "check_first", "do_not_act"}
+    assert policy["result"]["verdict"] == "commit_now"
     assert policy["result"]["decision_record"]["authorizes_action"] is False
     assert isinstance(policy["result"]["decision_record"]["display"], str)
 
@@ -281,8 +300,8 @@ def test_fastapi_routes_and_status(monkeypatch):
     assert body["server_key_configured"]
     assert body["build_id"] == "a" * 40
     assert body["package_versions"] == advisor_release.EXPECTED_PACKAGES
-    assert body["package_versions"]["exergy-lab"] == "0.4.1"
-    assert body["direct_tool_count"] == 48 and body["total_exergy_lab_tools"] == 60
+    assert body["package_versions"]["exergy-lab"] == "0.5.0"
+    assert body["direct_tool_count"] == 47 and body["total_exergy_lab_tools"] == 56
     assert body["provider_verified"] is False
     assert "dummy-not-a-real-provider-key" not in status.text
     assert "/mcp" not in client.get("/openapi.json").json()["paths"]
@@ -349,10 +368,12 @@ def test_advisor_v040_capabilities_end_to_end():
     assert t0["ok"] is True
 
     pol = reg.execute(
-        "infophys_evaluate_decision_policy",
+        "infophys_evaluate_case",
         {
-            "case_id": "advisor-v040",
+            "id": "advisor-continuous",
             "title": "Continuous prior test",
+            "currency": "USD",
+            "decision_party": "plant",
             "continuous_prior": {
                 "distribution": "triangular",
                 "low": 80.0,
@@ -360,20 +381,19 @@ def test_advisor_v040_capabilities_end_to_end():
                 "high": 220.0,
                 "n_quantiles": 5,
             },
-            "options": [
+            "actions": [
                 {
                     "id": "keep",
                     "label": "Keep",
-                    "upfront_cost_currency": 0.0,
-                    "is_safe_fallback": True,
-                    "financial_payoff_by_world": {},
+                    "is_baseline": True,
+                    "capital": 0.0,
+                    "parametric_outcomes": {"party": "plant", "capture_slope": 0.0},
                 },
                 {
                     "id": "upgrade",
                     "label": "Upgrade",
-                    "upfront_cost_currency": 150000.0,
-                    "payoff_slope": 2000.0,
-                    "exergy_avoided_slope": 4.0,
+                    "capital": 150000.0,
+                    "parametric_outcomes": {"party": "plant", "capture_slope": 2000.0},
                 },
             ],
         },
@@ -719,29 +739,20 @@ def test_stream_advisor_turn_preserves_engine_decision_record(monkeypatch):
     import httpx
 
     policy_args = {
-        "case_id": "retrofit-gate",
+        "id": "retrofit-gate",
         "title": "Retrofit with unverified relief approval",
-        "case_guardrails": {"noise": True, "relief_approval": None},
-        "worlds": [{"id": "base", "description": "Base case", "probability": 1.0}],
-        "options": [
-            {
-                "id": "hold",
-                "label": "Hold",
-                "upfront_cost_currency": 0.0,
-                "financial_payoff_by_world": {"base": 0.0},
-                "is_safe_fallback": True,
-            },
-            {
-                "id": "retrofit",
-                "label": "Retrofit",
-                "upfront_cost_currency": 50000.0,
-                "financial_payoff_by_world": {"base": 150000.0},
-            },
+        "currency": "USD",
+        "decision_party": "plant",
+        "case_limits": {"noise": "pass", "relief_approval": "unverified"},
+        "worlds": [{"id": "base", "label": "Base case", "probability": 1.0}],
+        "actions": [
+            _baseline("hold", "Hold", ["base"]),
+            _paid("retrofit", "Retrofit", 50000.0, {"base": 150000}),
         ],
     }
     step_payloads = [
         [
-            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_pol","function":{"name":"infophys_evaluate_decision_policy","arguments":'
+            'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_pol","function":{"name":"infophys_evaluate_case","arguments":'
             + json.dumps(json.dumps(policy_args))
             + "}}]}}]}",
             'data: {"choices":[{"finish_reason":"tool_calls","delta":{}}]}',
@@ -810,9 +821,9 @@ def test_stream_advisor_turn_preserves_engine_decision_record(monkeypatch):
     assert len(record_frames) == 1
     rec = record_frames[0]["record"]
     assert rec["authorizes_action"] is False
-    assert rec["verdict"] == "do_not_act"
+    assert rec["verdict"] == "do_not_commit"
     delta_text = "".join(d["text"] for ev, d in frames if ev == "delta")
     assert delta_text.startswith(rec["display"])
-    assert "WAIT: No action recommended" in delta_text
-    assert 'Requirement "relief_approval": unverified' in delta_text
+    assert "WAIT / BASELINE: No paid commitment recommended" in delta_text
+    assert 'Case limit "relief_approval": unverified' in delta_text
     assert "Screening only." in delta_text

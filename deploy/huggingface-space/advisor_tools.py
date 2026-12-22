@@ -52,11 +52,10 @@ _DIRECT_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "run_workflow",
     },
     "infophys": {
-        "evaluate_decision_policy",
-        "allocate_decision_portfolio",
-        "price_measurement",
-        "rank_measurement_portfolio",
-        "build_real_value_account",
+        "evaluate_case",
+        "allocate_portfolio",
+        "audit_evidence",
+        "audit_capture_gap",
     },
 }
 
@@ -833,7 +832,7 @@ class AdvisorToolRegistry:
         )
         self._register_direct(
             "exergy_lab_list_tools",
-            "List all 60 available Exergy Lab tools across quantity-and-quality (14), exergy-ledger (18), exergy-imperative (18), and information-physics (10) (including specialized tools not directly pinned).",
+            "List all 56 available Exergy Lab tools across quantity-and-quality (14), exergy-ledger (18), exergy-imperative (18), and information-physics (6) (including specialized tools not directly pinned).",
             {
                 "type": "object",
                 "properties": {
@@ -847,7 +846,7 @@ class AdvisorToolRegistry:
         )
         self._register_direct(
             "exergy_lab_invoke",
-            "Invoke any tool returned by exergy_lab_list_tools by its full namespaced name (e.g. qq_minimum_separation_work, ledger_get_chain_view, imperative_analyze_material_balance, infophys_evaluate_resource_bounded_identifiability).",
+            "Invoke any tool returned by exergy_lab_list_tools by its full namespaced name (e.g. qq_minimum_separation_work, ledger_get_chain_view, imperative_analyze_material_balance, infophys_verify_passport).",
             {
                 "type": "object",
                 "properties": {

@@ -54,7 +54,7 @@ On Render, `RENDER_GIT_COMMIT` is the fallback when there is no override. Do
 not set an override to the base of a dirty checkout or leave a stale override
 when rolling back. A missing or malformed commit ID is not release-ready.
 Status is HTTP 200 only when the build is identified, the pinned
-package versions and the 48-direct/60-total catalog match, the loaded Ledger
+package versions and the 47-direct/56-total catalog match, the loaded Ledger
 matches the published `v0.4.3` SQLite checksum and row count, and a server key is
 configured. Otherwise status returns 503 with the failed checks. This is local
 readiness, not credential validity or live-chat acceptance. After an authorized
