@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.1
+
+- Reject unknown, coerced, NaN and infinite values in the stream calculation API.
+- Return a generic HTTP 500 for unexpected API errors instead of echoing the
+  internal exception text.
+- Harden the Energy Advisor server: sandboxed code execution, outbound request
+  checks, read-only SQL, upload limits and rate limiting.
+
 ## 0.14.3
 
 - Bundle the same DejaVu Sans fonts for local and container Advisor PDF exports,
