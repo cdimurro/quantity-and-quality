@@ -817,7 +817,7 @@ class AdvisorToolRegistry:
         )
         self._register_direct(
             "query_ledger_sql",
-            "Run a read-only SQLite SELECT query directly on the 20,113-row exergy_ledger.sqlite database (use ledger_describe_ledger first to inspect table/view names).",
+            "Run a read-only SQLite SELECT query directly on the 20,124-row exergy_ledger.sqlite database (use ledger_describe_ledger first to inspect table/view names).",
             {
                 "type": "object",
                 "properties": {

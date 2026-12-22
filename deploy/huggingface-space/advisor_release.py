@@ -13,11 +13,11 @@ from typing import Any
 
 CANONICAL_API_ORIGIN = "https://api.exergyfactor.com"
 EXPECTED_PACKAGES = {
-    "exergy-lab": "0.6.0",
+    "exergy-lab": "0.6.2",
     "quantity-and-quality": "0.15.1",
-    "exergy-ledger": "0.5.1",
+    "exergy-ledger": "0.5.3",
     "exergy-imperative": "0.12.1",
-    "information-physics": "1.2.0",
+    "information-physics": "1.2.1",
     "fpdf2": "2.9.0",
 }
 EXPECTED_COUNTS = {
@@ -30,9 +30,9 @@ EXPECTED_COUNTS = {
     "policy": 2,
     "standard": 4,
 }
-LEDGER_DATA_VERSION = "v0.4.3"
-LEDGER_SHA256 = "932dfe814c1ce82cb9b66bee95c3bf523a41415c53cf995f808ed1b3a4579775"
-LEDGER_ROWS = 20_113
+LEDGER_DATA_VERSION = "v0.5.3"
+LEDGER_SHA256 = "01859890e62ea9a52d982bcdfe1e35617ec8441eab85ce6f7bb9e30098e52bb1"
+LEDGER_ROWS = 20_124
 
 
 def _build_id() -> str | None:

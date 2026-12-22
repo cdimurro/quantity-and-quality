@@ -24,17 +24,17 @@ RUN --mount=type=bind,target=/release \
     if [ "$ADVISOR_LOCAL_WHEELS" = "1" ]; then \
       python -m pip install --no-cache-dir --no-index --no-deps \
         /release/wheelhouse/quantity_and_quality-0.15.1-py3-none-any.whl \
-        /release/wheelhouse/exergy_ledger-0.5.1-py3-none-any.whl \
+        /release/wheelhouse/exergy_ledger-0.5.3-py3-none-any.whl \
         /release/wheelhouse/exergy_imperative-0.12.1-py3-none-any.whl \
-        /release/wheelhouse/information_physics-1.2.0-py3-none-any.whl \
-        /release/wheelhouse/exergy_lab-0.6.0-py3-none-any.whl || exit 1; \
+        /release/wheelhouse/information_physics-1.2.1-py3-none-any.whl \
+        /release/wheelhouse/exergy_lab-0.6.2-py3-none-any.whl || exit 1; \
     fi \
     && python -m pip install --no-cache-dir \
       "quantity-and-quality[api,fluids]==0.15.1" \
-      "exergy-ledger==0.5.1" \
+      "exergy-ledger==0.5.3" \
       "exergy-imperative==0.12.1" \
-      "information-physics==1.2.0" \
-      "exergy-lab==0.6.0" \
+      "information-physics==1.2.1" \
+      "exergy-lab==0.6.2" \
       "httpx>=0.27.0" \
       "pypdf>=5.0.0" \
       "pypdfium2>=4.30.0" \
