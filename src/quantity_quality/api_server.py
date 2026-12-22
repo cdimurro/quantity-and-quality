@@ -118,7 +118,7 @@ class FissionRequest(ApiRequest):
 
 
 class StreamRequest(ApiRequest):
-    model_config = {"extra": "forbid"}
+    model_config = {"strict": True, "allow_inf_nan": False, "extra": "forbid"}
 
     stream_type: str
     quantity: Optional[float] = None
@@ -842,7 +842,10 @@ def _or_400(fn, *, preserve_error_detail: bool = False):
             detail={"code": "invalid_input", "message": str(exc)},
         ) from exc
     except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "internal_error", "message": "Internal calculation error."},
+        ) from exc
 
 
 def _or_404(fn):

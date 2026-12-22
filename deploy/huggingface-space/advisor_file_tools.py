@@ -24,8 +24,22 @@ from advisor_pdf_vision import (
 )
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024
 MAX_PROMPT_EXTRACT_CHARS = 30_000
 MAX_ARTIFACT_BYTES = 8 * 1024 * 1024
+
+
+def _check_zip_uncompressed_limit(raw: bytes, limit: int = MAX_ZIP_UNCOMPRESSED_BYTES) -> None:
+    """Reject ZIP-based Office uploads whose expanded size exceeds the limit."""
+    with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+        total = 0
+        for info in zf.infolist():
+            total += max(0, info.file_size)
+            if total > limit:
+                raise ValueError(
+                    f"Compressed document expands beyond the {limit // (1024 * 1024)} MiB safety limit."
+                )
+
 
 _TEXT_EXTS = {
     ".txt",
@@ -98,6 +112,7 @@ def _extract_pdf(raw: bytes) -> str:
 
 
 def _extract_xlsx(raw: bytes) -> str:
+    _check_zip_uncompressed_limit(raw)
     import openpyxl
 
     wb = openpyxl.load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
@@ -121,6 +136,7 @@ def _extract_xlsx(raw: bytes) -> str:
 
 
 def _extract_docx(raw: bytes) -> str:
+    _check_zip_uncompressed_limit(raw)
     try:
         import docx
 
@@ -141,6 +157,7 @@ def _extract_docx(raw: bytes) -> str:
 
 
 def _extract_pptx(raw: bytes) -> str:
+    _check_zip_uncompressed_limit(raw)
     try:
         from pptx import Presentation
 

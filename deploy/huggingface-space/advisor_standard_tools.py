@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import ast
 import html
-import ipaddress
 import os
 import re
-import socket
 import sqlite3
 import subprocess
 import sys
@@ -18,50 +15,16 @@ from typing import Any
 from urllib.parse import parse_qs, quote_plus, unquote, urlparse
 
 import httpx
+from advisor_security import (
+    build_sandbox_runner,
+    install_readonly_sql_guards,
+    resolve_public_url,
+    safe_http_get_text,
+    validate_python_ast,
+    validate_readonly_sql,
+)
 
 _USER_AGENT = "ExergyFactorEnergyAdvisor/1.0 (+https://exergyfactor.com/advisor.html)"
-_BLOCKED_AST_IMPORTS = {
-    "os",
-    "sys",
-    "subprocess",
-    "socket",
-    "shutil",
-    "pathlib",
-    "http",
-    "urllib",
-    "httpx",
-    "requests",
-    "ctypes",
-    "multiprocessing",
-    "threading",
-    "signal",
-    "importlib",
-    "builtins",
-    "inspect",
-    "pickle",
-    "tempfile",
-    "glob",
-    "pty",
-    "fcntl",
-    "resource",
-    "webbrowser",
-    "sqlite3",
-}
-_BLOCKED_CALL_NAMES = {
-    "open",
-    "eval",
-    "exec",
-    "compile",
-    "__import__",
-    "input",
-    "breakpoint",
-    "globals",
-    "locals",
-    "vars",
-    "getattr",
-    "setattr",
-    "delattr",
-}
 
 
 class _VisibleTextParser(HTMLParser):
@@ -141,29 +104,8 @@ def _unwrap_ddg_url(raw: str) -> str:
 
 
 def _is_safe_public_url(url: str) -> tuple[bool, str]:
-    parsed = urlparse(url)
-    if parsed.scheme not in {"http", "https"}:
-        return False, "Only http:// and https:// URLs are allowed."
-    host = (parsed.hostname or "").strip().lower()
-    if not host or host in {"localhost", "0.0.0.0"} or host.endswith((".local", ".internal")):
-        return False, "Blocked local or internal hostname."
-    try:
-        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
-    except socket.gaierror:
-        return False, f"Could not resolve hostname: {host}"
-    for info in infos:
-        ip_str = info[4][0]
-        ip = ipaddress.ip_address(ip_str)
-        if (
-            ip.is_private
-            or ip.is_loopback
-            or ip.is_link_local
-            or ip.is_multicast
-            or ip.is_reserved
-            or ip.is_unspecified
-        ):
-            return False, f"Blocked non-public IP address for host {host}."
-    return True, ""
+    safe, reason, _, _ = resolve_public_url(url)
+    return safe, reason
 
 
 def web_search(query: str, max_results: int = 6) -> dict[str, Any]:
@@ -217,58 +159,34 @@ def web_search(query: str, max_results: int = 6) -> dict[str, Any]:
 
 def fetch_webpage(url: str, max_chars: int = 8000) -> dict[str, Any]:
     """Fetch a public HTTP(S) webpage and extract readable plain text."""
-    safe, reason = _is_safe_public_url(url)
-    if not safe:
-        return {"ok": False, "url": url, "error": reason}
     cap = max(500, min(int(max_chars or 8000), 16000))
     headers = {"User-Agent": _USER_AGENT, "Accept": "text/html,text/plain,application/json"}
     try:
-        with httpx.Client(timeout=12.0, follow_redirects=True, headers=headers) as client:
-            resp = client.get(url)
-            final_safe, final_reason = _is_safe_public_url(str(resp.url))
-            if not final_safe:
-                return {"ok": False, "url": url, "error": final_reason}
-            ctype = (resp.headers.get("content-type") or "").lower()
-            raw = resp.text[:250_000]
-            if "html" in ctype:
-                parser = _VisibleTextParser()
-                parser.feed(raw)
-                text = re.sub(r"\n{3,}", "\n\n", "".join(parser.parts)).strip()
-            else:
-                text = raw.strip()
-            truncated = len(text) > cap
-            return {
-                "ok": True,
-                "url": str(resp.url),
-                "status_code": resp.status_code,
-                "truncated": truncated,
-                "content": text[:cap],
-            }
+        fetched = safe_http_get_text(url, headers=headers, timeout=12.0, max_bytes=250_000)
+        if not fetched["ok"]:
+            return fetched
+        ctype = fetched["content_type"]
+        raw = fetched["text"]
+        if "html" in ctype:
+            parser = _VisibleTextParser()
+            parser.feed(raw)
+            text = re.sub(r"\n{3,}", "\n\n", "".join(parser.parts)).strip()
+        else:
+            text = raw.strip()
+        truncated = len(text) > cap
+        return {
+            "ok": True,
+            "url": fetched["url"],
+            "status_code": fetched["status_code"],
+            "truncated": truncated,
+            "content": text[:cap],
+        }
     except Exception as exc:
         return {"ok": False, "url": url, "error": f"Fetch failed: {exc}"}
 
 
 def _validate_python_ast(code: str) -> str | None:
-    try:
-        tree = ast.parse(code, mode="exec")
-    except SyntaxError as exc:
-        return f"SyntaxError: {exc}"
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for alias in node.names:
-                root = alias.name.split(".")[0]
-                if root in _BLOCKED_AST_IMPORTS:
-                    return f"Import '{root}' is not permitted in the calculation sandbox."
-        elif isinstance(node, ast.ImportFrom):
-            root = (node.module or "").split(".")[0]
-            if root in _BLOCKED_AST_IMPORTS:
-                return f"Import from '{root}' is not permitted in the calculation sandbox."
-        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
-            if node.func.id in _BLOCKED_CALL_NAMES:
-                return f"Call '{node.func.id}()' is not permitted in the calculation sandbox."
-        elif isinstance(node, ast.Attribute) and node.attr.startswith("__"):
-            return f"Dunder attribute '{node.attr}' is not permitted in the calculation sandbox."
-    return None
+    return validate_python_ast(code)
 
 
 def run_python(code: str) -> dict[str, Any]:
@@ -282,28 +200,7 @@ def run_python(code: str) -> dict[str, Any]:
     if violation:
         return {"ok": False, "error": violation}
 
-    runner = (
-        "import json, math, statistics, decimal, fractions, itertools\n"
-        "try:\n"
-        "    import resource\n"
-        "    resource.setrlimit(resource.RLIMIT_CPU, (5, 5))\n"
-        "except Exception:\n"
-        "    pass\n"
-        "import ast\n"
-        "user_code = " + repr(src) + "\n"
-        "ns = {'math': math, 'statistics': statistics, 'json': json, "
-        "'Decimal': decimal.Decimal, 'Fraction': fractions.Fraction, 'itertools': itertools}\n"
-        "tree = ast.parse(user_code, mode='exec')\n"
-        "last_val = None\n"
-        "if tree.body and isinstance(tree.body[-1], ast.Expr):\n"
-        "    last_expr = ast.Expression(tree.body.pop().value)\n"
-        "    exec(compile(tree, '<sandbox>', 'exec'), ns)\n"
-        "    last_val = eval(compile(last_expr, '<sandbox>', 'eval'), ns)\n"
-        "else:\n"
-        "    exec(compile(tree, '<sandbox>', 'exec'), ns)\n"
-        "if last_val is not None:\n"
-        "    print('__RESULT__:' + repr(last_val))\n"
-    )
+    runner = build_sandbox_runner(src)
     env = {
         "PATH": os.environ.get("PATH", ""),
         "PYTHONNOUSERSITE": "1",
@@ -346,27 +243,9 @@ def query_ledger_sql(sql: str, db_path: Path, limit: int = 50) -> dict[str, Any]
     """Run a strictly read-only SELECT query against exergy_ledger.sqlite."""
     if not db_path.exists():
         return {"ok": False, "error": f"Exergy Ledger SQLite database not found at {db_path}."}
-    cleaned = (sql or "").strip().rstrip(";").strip()
-    if not cleaned:
-        return {"ok": False, "error": "SQL query must not be empty."}
-    if ";" in cleaned:
-        return {"ok": False, "error": "Only a single SELECT statement is allowed."}
-    upper = cleaned.upper()
-    if not (upper.startswith("SELECT ") or upper.startswith("WITH ")):
-        return {"ok": False, "error": "Only read-only SELECT / WITH queries are permitted."}
-    forbidden = (
-        "INSERT ",
-        "UPDATE ",
-        "DELETE ",
-        "DROP ",
-        "ALTER ",
-        "ATTACH ",
-        "PRAGMA ",
-        "VACUUM",
-        "REPLACE ",
-    )
-    if any(tok in upper for tok in forbidden):
-        return {"ok": False, "error": "Write or pragma SQL statements are not permitted."}
+    cleaned, err = validate_readonly_sql(sql)
+    if err or cleaned is None:
+        return {"ok": False, "error": err or "SQL query rejected."}
 
     max_rows = max(1, min(int(limit or 50), 200))
     uri = db_path.resolve().as_uri() + "?mode=ro"
@@ -375,6 +254,7 @@ def query_ledger_sql(sql: str, db_path: Path, limit: int = 50) -> dict[str, Any]
         conn.row_factory = sqlite3.Row
         try:
             conn.execute("PRAGMA query_only = ON")
+            install_readonly_sql_guards(conn, max_seconds=2.0)
             cur = conn.execute(cleaned)
             rows = [dict(r) for r in cur.fetchmany(max_rows)]
             columns = [d[0] for d in (cur.description or [])]

@@ -23,6 +23,7 @@ def normalize_image_data_url(
     try:
         from PIL import Image, ImageOps
 
+        Image.MAX_IMAGE_PIXELS = 40_000_000
         with Image.open(io.BytesIO(raw)) as im:
             im = ImageOps.exif_transpose(im)
             w, h = im.size

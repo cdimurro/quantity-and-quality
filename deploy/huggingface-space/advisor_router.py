@@ -23,6 +23,9 @@ _registry: AdvisorToolRegistry | None = None
 
 _rate_lock = threading.Lock()
 _rate_buckets: dict[str, deque[float]] = defaultdict(deque)
+_last_rate_cleanup = time.monotonic()
+MAX_RATE_BUCKETS = int(os.environ.get("ADVISOR_MAX_RATE_BUCKETS", "10000"))
+TRUST_PROXY_HOPS = max(0, int(os.environ.get("ADVISOR_TRUST_PROXY_HOPS", "1")))
 
 SERVER_RATE_PER_MIN = int(os.environ.get("ADVISOR_RATE_PER_MIN", "8"))
 SERVER_RATE_PER_HOUR = int(os.environ.get("ADVISOR_RATE_PER_HOUR", "40"))
@@ -75,9 +78,25 @@ def _attachment_base64_size(value: str | None) -> int:
 
 def _client_ip(request: Request) -> str:
     xff = request.headers.get("x-forwarded-for", "").strip()
-    if xff:
-        return xff.split(",")[0].strip()
+    if xff and TRUST_PROXY_HOPS > 0:
+        parts = [p.strip() for p in xff.split(",") if p.strip()]
+        if parts:
+            # Trust only the rightmost proxy-appended hop, not client-controlled leftmost entries.
+            idx = max(0, len(parts) - TRUST_PROXY_HOPS)
+            return parts[idx]
     return request.client.host if request.client else "unknown"
+
+
+def _prune_rate_buckets(now: float) -> None:
+    global _last_rate_cleanup
+    stale = [k for k, q in _rate_buckets.items() if not q or now - q[-1] > 3600.0]
+    for k in stale:
+        del _rate_buckets[k]
+    if len(_rate_buckets) > MAX_RATE_BUCKETS:
+        oldest = sorted(_rate_buckets.items(), key=lambda item: item[1][-1] if item[1] else 0.0)
+        for k, _ in oldest[: len(_rate_buckets) - MAX_RATE_BUCKETS]:
+            del _rate_buckets[k]
+    _last_rate_cleanup = now
 
 
 def _check_rate_limit(ip: str, is_byok: bool) -> None:
@@ -86,6 +105,8 @@ def _check_rate_limit(ip: str, is_byok: bool) -> None:
     per_hr = BYOK_RATE_PER_HOUR if is_byok else SERVER_RATE_PER_HOUR
     key = f"{'byok' if is_byok else 'srv'}:{ip}"
     with _rate_lock:
+        if now - _last_rate_cleanup >= 60.0 or len(_rate_buckets) > MAX_RATE_BUCKETS:
+            _prune_rate_buckets(now)
         q = _rate_buckets[key]
         while q and now - q[0] > 3600.0:
             q.popleft()

@@ -44,7 +44,7 @@ RUN --mount=type=bind,target=/release \
       "python-pptx>=1.0.0" \
       "fpdf2==2.9.0"
 
-COPY --chown=user app.py advisor_standard_tools.py advisor_pdf_vision.py advisor_pdf_export.py advisor_file_tools.py advisor_economics_engine.py advisor_environmental_engine.py advisor_policy_engine.py advisor_tools.py advisor_agent.py advisor_router.py advisor_release.py /home/user/app/
+COPY --chown=user app.py advisor_security.py advisor_standard_tools.py advisor_pdf_vision.py advisor_pdf_export.py advisor_file_tools.py advisor_economics_engine.py advisor_environmental_engine.py advisor_policy_engine.py advisor_tools.py advisor_agent.py advisor_router.py advisor_release.py /home/user/app/
 COPY --chown=user fonts/ /home/user/app/fonts/
 
 RUN python -c "import os; from pathlib import Path; from advisor_release import LEDGER_DATA_VERSION, inspect_ledger; from exergy_ledger.db_cache import download_published_db; dest = Path(os.environ['EXERGY_LEDGER_DB']); download_published_db(dest=dest, version=LEDGER_DATA_VERSION); assert inspect_ledger(dest)['verified'], 'Ledger release data failed verification'"
@@ -54,4 +54,4 @@ EXPOSE 7860 10000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:' + os.environ.get('PORT', '7860') + '/v1/health', timeout=4)"]
 
-CMD ["sh", "-c", "exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-7860} --proxy-headers --forwarded-allow-ips '*'"]
+CMD ["sh", "-c", "exec uvicorn app:app --host 0.0.0.0 --port ${PORT:-7860} --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-127.0.0.1}\""]
