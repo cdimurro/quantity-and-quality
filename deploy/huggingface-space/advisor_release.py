@@ -13,18 +13,18 @@ from typing import Any
 
 CANONICAL_API_ORIGIN = "https://api.exergyfactor.com"
 EXPECTED_PACKAGES = {
-    "exergy-lab": "0.5.0",
+    "exergy-lab": "0.6.0",
     "quantity-and-quality": "0.15.1",
     "exergy-ledger": "0.5.1",
     "exergy-imperative": "0.12.1",
-    "information-physics": "1.1.1",
+    "information-physics": "1.2.0",
     "fpdf2": "2.9.0",
 }
 EXPECTED_COUNTS = {
     "qq": 14,
     "ledger": 18,
     "imperative": 18,
-    "infophys": 6,
+    "infophys": 10,
     "economics": 2,
     "environment": 2,
     "policy": 2,
@@ -99,8 +99,8 @@ def inspect_release(catalog: dict[str, Any], has_key: bool) -> dict[str, Any]:
     packages = _packages()
     layers = catalog["layers"]
     catalog_matches = (
-        catalog["direct_tool_count"] == 47
-        and catalog["total_exergy_lab_tools"] == 56
+        catalog["direct_tool_count"] == 51
+        and catalog["total_exergy_lab_tools"] == 60
         and all(
             layers.get(name, {}).get("available") and layers[name].get("tool_count") == count
             for name, count in EXPECTED_COUNTS.items()

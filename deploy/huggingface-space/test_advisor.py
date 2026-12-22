@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import json
 import sys
 from pathlib import Path
 
@@ -165,12 +166,12 @@ def _paid(action_id, label, capital, capture_by_world):
 def test_tool_registry_all_four_exergy_lab_layers():
     reg = AdvisorToolRegistry()
     catalog = reg.public_catalog()
-    assert catalog["direct_tool_count"] == 47
-    assert catalog["total_exergy_lab_tools"] == 56
+    assert catalog["direct_tool_count"] == 51
+    assert catalog["total_exergy_lab_tools"] == 60
     assert catalog["layers"]["qq"]["tool_count"] == 14
     assert catalog["layers"]["ledger"]["tool_count"] == 18
     assert catalog["layers"]["imperative"]["tool_count"] == 18
-    assert catalog["layers"]["infophys"]["tool_count"] == 6
+    assert catalog["layers"]["infophys"]["tool_count"] == 10
     for layer in ("qq", "ledger", "imperative", "infophys", "standard"):
         assert catalog["layers"][layer]["available"] is True
 
@@ -248,6 +249,40 @@ def test_tool_registry_all_four_exergy_lab_layers():
     assert policy["result"]["decision_record"]["authorizes_action"] is False
     assert isinstance(policy["result"]["decision_record"]["display"], str)
 
+    brief = reg.execute("infophys_render_decision_brief", {"payload": policy["result"]})
+    assert brief["ok"] is True, brief
+    assert "Heat pump retrofit" in json.dumps(brief["result"])
+
+    worlds = {"low_t": 40000, "high_t": 220000}
+    checked_case = {
+        "id": "advisor-check",
+        "title": "Check the header first",
+        "currency": "USD",
+        "decision_party": "plant",
+        "worlds": [
+            {"id": "low_t", "label": "80 C header", "probability": 0.5},
+            {"id": "high_t", "label": "140 C header", "probability": 0.5},
+        ],
+        "actions": [
+            _baseline("keep", "Keep boiler", list(worlds)),
+            _paid("hp", "Heat pump", 100000.0, worlds),
+        ],
+        "candidate_channels": [
+            {
+                "id": "probe",
+                "label": "Log the header for a week",
+                "kind": "candidate",
+                "cost": {"amount": 2000, "currency": "USD"},
+                "observes": {"mode": "accuracy", "value": 0.9},
+            }
+        ],
+    }
+    priced = reg.execute("infophys_price_measurement", {"case": checked_case})
+    assert priced["ok"] is True, priced
+    ranked = reg.execute("infophys_rank_measurements", {"case": checked_case})
+    assert ranked["ok"] is True, ranked
+    assert "probe" in json.dumps(ranked["result"])
+
     invoked = reg.execute(
         "exergy_lab_invoke",
         {
@@ -300,8 +335,8 @@ def test_fastapi_routes_and_status(monkeypatch):
     assert body["server_key_configured"]
     assert body["build_id"] == "a" * 40
     assert body["package_versions"] == advisor_release.EXPECTED_PACKAGES
-    assert body["package_versions"]["exergy-lab"] == "0.5.0"
-    assert body["direct_tool_count"] == 47 and body["total_exergy_lab_tools"] == 56
+    assert body["package_versions"]["exergy-lab"] == "0.6.0"
+    assert body["direct_tool_count"] == 51 and body["total_exergy_lab_tools"] == 60
     assert body["provider_verified"] is False
     assert "dummy-not-a-real-provider-key" not in status.text
     assert "/mcp" not in client.get("/openapi.json").json()["paths"]

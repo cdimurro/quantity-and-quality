@@ -56,6 +56,10 @@ _DIRECT_TOOL_ALLOWLIST: dict[str, set[str]] = {
         "allocate_portfolio",
         "audit_evidence",
         "audit_capture_gap",
+        "price_measurement",
+        "rank_measurements",
+        "value_exergy_match",
+        "render_decision_brief",
     },
 }
 
@@ -832,7 +836,7 @@ class AdvisorToolRegistry:
         )
         self._register_direct(
             "exergy_lab_list_tools",
-            "List all 56 available Exergy Lab tools across quantity-and-quality (14), exergy-ledger (18), exergy-imperative (18), and information-physics (6) (including specialized tools not directly pinned).",
+            "List all 60 available Exergy Lab tools across quantity-and-quality (14), exergy-ledger (18), exergy-imperative (18), and information-physics (10) (including specialized tools not directly pinned).",
             {
                 "type": "object",
                 "properties": {
