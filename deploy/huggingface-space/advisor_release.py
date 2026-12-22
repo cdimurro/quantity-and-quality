@@ -13,11 +13,11 @@ from typing import Any
 
 CANONICAL_API_ORIGIN = "https://api.exergyfactor.com"
 EXPECTED_PACKAGES = {
-    "exergy-lab": "0.4.0",
-    "quantity-and-quality": "0.15.0",
-    "exergy-ledger": "0.5.0",
-    "exergy-imperative": "0.12.0",
-    "information-physics": "0.3.0",
+    "exergy-lab": "0.4.1",
+    "quantity-and-quality": "0.15.1",
+    "exergy-ledger": "0.5.1",
+    "exergy-imperative": "0.12.1",
+    "information-physics": "0.4.1",
     "fpdf2": "2.9.0",
 }
 EXPECTED_COUNTS = {
