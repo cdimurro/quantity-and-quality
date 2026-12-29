@@ -335,7 +335,7 @@ def test_fastapi_routes_and_status(monkeypatch):
     assert body["server_key_configured"]
     assert body["build_id"] == "a" * 40
     assert body["package_versions"] == advisor_release.EXPECTED_PACKAGES
-    assert body["package_versions"]["exergy-lab"] == "0.6.2"
+    assert body["package_versions"]["exergy-lab"] == "0.7.0"
     assert body["direct_tool_count"] == 51 and body["total_exergy_lab_tools"] == 60
     assert body["provider_verified"] is False
     assert "dummy-not-a-real-provider-key" not in status.text
